@@ -157,6 +157,35 @@ kbd.k { font: 11.5px var(--sans); border: 1px solid var(--rule); border-bottom-w
 .dish + .dish::before { content: ""; position: absolute; left: 12px; right: 12px; top: 0; border-top: 1px solid var(--rule); }
 .dish:hover { background: color-mix(in srgb, var(--surface) 55%, transparent); }
 .dish[aria-current=true] { background: var(--surface); box-shadow: inset 3px 0 0 var(--gold); }
+.dish[aria-selected=true] { background: color-mix(in srgb, var(--gold) 24%, var(--surface)); box-shadow: inset 3px 0 0 var(--gold); }
+.dish[aria-selected=true]::before, .dish[aria-selected=true] + .dish::before { border-color: transparent; }
+.list { -webkit-user-select: none; user-select: none; }
+.search-btn { border: 0; background: none; width: 28px; height: 28px; margin: -6px 6px -6px 0; border-radius: 999px; color: var(--text-2); display: inline-grid; place-items: center; align-self: center; }
+.search-btn:hover, .search-btn[aria-expanded=true] { color: var(--text); background: color-mix(in srgb, var(--surface) 70%, transparent); }
+.search-btn svg { width: 16px; height: 16px; }
+.search { display: none; align-items: center; gap: 8px; margin: 0 20px 8px; padding: 0 2px 6px; border-bottom: 1.25px solid var(--text); }
+.search.open { display: flex; }
+.search svg { width: 15px; height: 15px; color: var(--text-2); flex: none; }
+.search input::-webkit-search-cancel-button { display: none; }
+.search input { flex: 1; min-width: 0; border: 0; background: none; outline: none; padding: 4px 0; font-size: var(--s3); }
+.search input::placeholder { color: var(--text-3); font-family: var(--display); font-style: italic; }
+.search .hits { font-size: var(--s1); color: var(--text-2); white-space: nowrap; }
+.search button { border: 0; background: none; color: var(--text-2); font-size: var(--s1); padding: 2px 4px; }
+.ctx { position: fixed; z-index: 60; min-width: 220px; background: var(--surface); border: 1.25px solid var(--text); border-radius: var(--r); padding: 6px; box-shadow: 0 16px 36px rgba(10, 12, 10, .22); }
+.ctx .ctx-head { padding: 6px 10px 6px; font: italic 400 var(--s2)/1.2 var(--display); color: var(--text-2); max-width: 280px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ctx button { display: flex; justify-content: space-between; gap: 18px; width: 100%; text-align: left; border: 0; background: none; padding: 7px 10px; border-radius: 6px; font-size: var(--s2); color: var(--text); }
+.ctx button:hover, .ctx button:focus-visible { background: var(--page); outline: none; }
+.ctx button.danger { color: var(--danger); }
+.ctx button kbd { font: 11px var(--sans); color: var(--text-3); }
+.ctx hr { border: 0; border-top: 1px solid var(--rule); margin: 5px 4px; }
+.bulk h1 { margin: 6px 0 0; font: italic 400 var(--s7)/1 var(--display); letter-spacing: -.02em; }
+.bulk .lede { margin: 12px 0 22px; color: var(--text-2); font-size: var(--s3); }
+.bulk .row { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 26px; }
+.bulk ul { list-style: none; margin: 0; padding: 0; border-top: 1.5px solid var(--text); }
+.bulk li { display: flex; justify-content: space-between; gap: 16px; padding: 9px 0; border-bottom: 1px solid var(--rule); font-size: var(--s2); }
+.bulk li span:first-child { font: 400 var(--s3)/1.3 var(--display); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.bulk li span:last-child { color: var(--text-2); white-space: nowrap; }
+.bulk .tip-keys { margin-top: 18px; font-size: var(--s1); color: var(--text-2); }
 .dish[aria-current=true]::before, .dish[aria-current=true] + .dish::before { border-color: transparent; }
 .glyph { width: 30px; height: 30px; grid-row: 1 / span 2; align-self: start; margin-top: 1px; color: var(--text); }
 .d-name { font: 400 var(--s4)/1.2 var(--display); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -388,6 +417,7 @@ dialog::backdrop { background: rgba(10, 11, 10, .55); }
     <symbol id="i-magnet" viewBox="0 0 32 32"><path d="M7 5h6v10a3 3 0 0 0 6 0V5h6v10a9 9 0 0 1-18 0z" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/><path d="M7 10h6M19 10h6" stroke="currentColor" stroke-width="1.6"/></symbol>
     <symbol id="i-zip" viewBox="0 0 32 32"><g fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"><path d="M5 9l11-5 11 5v14l-11 5-11-5z"/><path d="M5 9l11 5 11-5M16 14v14"/><path d="M10.5 6.5l11 5" stroke-dasharray="2 2"/></g></symbol>
     <symbol id="i-video" viewBox="0 0 32 32"><rect x="3.5" y="7" width="25" height="18" rx="5" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M13.5 11.5l7 4.5-7 4.5z" fill="currentColor"/></symbol>
+    <symbol id="i-search" viewBox="0 0 32 32"><g fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><circle cx="14" cy="14" r="8.5"/><path d="M20.5 20.5L27 27"/></g></symbol>
     <symbol id="i-play" viewBox="0 0 32 32"><path d="M10 7l15 9-15 9z" fill="currentColor"/></symbol>
     <symbol id="i-pause" viewBox="0 0 32 32"><path d="M10 7h4v18h-4zM18 7h4v18h-4z" fill="currentColor"/></symbol>
     <symbol id="i-more" viewBox="0 0 32 32"><circle cx="8" cy="16" r="2.2" fill="currentColor"/><circle cx="16" cy="16" r="2.2" fill="currentColor"/><circle cx="24" cy="16" r="2.2" fill="currentColor"/></symbol>
@@ -464,10 +494,12 @@ dialog::backdrop { background: rgba(10, 11, 10, .55); }
     <div class="plate-head">
       <h2 id="plateTitle">Downloads</h2><span class="count num" id="count"></span>
       <div class="filters" role="group" aria-label="Show">
+        <button class="search-btn" id="searchBtn" aria-label="Search downloads" aria-expanded="false" aria-controls="searchRow" title="Search (Ctrl+F)"><svg><use href="#i-search"/></svg></button>
         <button data-f="all" aria-pressed="true">All</button><button data-f="active" aria-pressed="false">Active</button><button data-f="done" aria-pressed="false">Done</button>
       </div>
     </div>
-    <div class="list" id="list" role="list"></div>
+    <div class="search" id="searchRow" role="search"><svg aria-hidden="true"><use href="#i-search"/></svg><input type="search" id="q" placeholder="Search downloads" aria-label="Search downloads" spellcheck="false"><span class="hits num" id="hits"></span><button id="qClear" aria-label="Close search">Esc</button></div>
+    <div class="list" id="list" role="listbox" aria-multiselectable="true" aria-label="Downloads"></div>
   </section>
 
   <main class="focus" id="focus" aria-live="off"></main>
@@ -539,6 +571,12 @@ dialog::backdrop { background: rgba(10, 11, 10, .55); }
   <div class="pick-tools"><input type="search" id="pickFilter" placeholder="Filter by name" aria-label="Filter"><div class="cat-chips" id="pickCats"></div></div>
   <div class="pick-list" id="pickList"></div>
   <div class="dlg-foot"><span id="pickSummary" class="num" style="font-size:var(--s2);color:var(--text-2)"></span><span style="display:flex;gap:8px"><button class="btn ghost" id="pickAll">Select all</button><button class="btn gold" id="pickGo">Download selected</button></span></div>
+</dialog>
+<div class="ctx" id="ctx" role="menu" hidden></div>
+<dialog id="ask" aria-labelledby="askTitle" style="width:min(460px, calc(100vw - 28px))">
+  <div class="dlg-head"><h3 id="askTitle"></h3></div>
+  <div class="dlg-body"><p id="askText" style="margin:0 0 6px;color:var(--text-2);font-size:var(--s3)"></p><ul id="askList" style="margin:10px 0 0;padding-left:18px;font-size:var(--s2)"></ul></div>
+  <div class="dlg-foot" style="justify-content:flex-end"><button class="btn ghost" id="askNo">Cancel</button><button class="btn danger" id="askYes"></button></div>
 </dialog>
 <div class="toast" id="toast" role="status"></div>
 
@@ -735,7 +773,7 @@ addEventListener("drop", (e) => {
   const t = e.dataTransfer.getData("text/uri-list") || e.dataTransfer.getData("text/plain");
   if (t) add(t.split(/\r?\n/).filter((l) => l && !l.startsWith("#")).join("\n"));
 });
-{ const q = new URLSearchParams(location.search).get("magnet"); if (q) { input.value = q; autosize(); preview(); history.replaceState(null, "", "/"); setTimeout(() => toast("Magnet link ready — press Download"), 300); } }
+{ const q = new URLSearchParams(location.search).get("magnet"); if (q) { input.value = q; autosize(); preview(); history.replaceState(null, "", "/"); setTimeout(() => toast("Link ready — press Download"), 300); } }
 
 async function getHelpers(names) {
   try { await api("POST", "/api/tools/fetch", { names: names || [] }); toast("Fetching the helpers — this happens once"); } catch (e) { toast(e.message); }
@@ -854,7 +892,9 @@ $("lookZip").addEventListener("click", async () => {
 /* ===== state ===== */
 let latest = [], lastStats = {}, detail = null, selected = null, filter = "all", es, tab = "overview", userPicked = false;
 const rows = new Map();
-function select(id, byUser = true) {
+let picked = new Set(), anchor = null, query = "";
+function select(id, byUser = true, keep = false) {
+  if (!keep) { picked = new Set(id ? [id] : []); anchor = id; }
   if (byUser) userPicked = true;
   if (selected !== id) { selected = id; tab = "overview"; room = null; connect(); }
   $("app").classList.toggle("focused", !!id && byUser);
@@ -925,8 +965,19 @@ function ordered() {
   const rank = (d) => (isActive(d) || d.status === "paused" ? 0 : d.status === "error" ? 1 : d.status === "seeding" ? 2 : 3);
   return latest.map((d, i) => [d, i]).sort((a, b) => rank(a[0]) - rank(b[0]) || (rank(a[0]) >= 2 ? Date.parse(b[0].finished || 0) - Date.parse(a[0].finished || 0) : a[1] - b[1])).map((x) => x[0]);
 }
+const nameOf = (d) => (d.kind === "video" && d.video && d.video.title) || d.filename;
+function matches(d) {
+  if (!query) return true;
+  const hay = [nameOf(d), d.filename, d.url, d.video && d.video.uploader].filter(Boolean).join(" ").toLowerCase();
+  return query.toLowerCase().split(/\s+/).every((w) => hay.includes(w));
+}
+function visible() {
+  return ordered().filter((d) => (filter === "all" || (filter === "done" ? d.status === "completed" || d.status === "seeding" : d.status !== "completed" && d.status !== "seeding")) && matches(d));
+}
 function renderList() {
-  const list = $("list"), shown = ordered().filter((d) => filter === "all" || (filter === "done" ? d.status === "completed" || d.status === "seeding" : d.status !== "completed" && d.status !== "seeding"));
+  const list = $("list"), shown = visible();
+  for (const id of picked) if (!latest.some((d) => d.id === id)) picked.delete(id);
+  $("hits").textContent = query ? `${shown.length} of ${latest.length}` : "";
   const act = latest.filter(isActive).length;
   $("count").textContent = latest.length ? (act ? `${act} of ${latest.length} going` : `${latest.length}`) : "";
   const seen = new Set();
@@ -934,16 +985,18 @@ function renderList() {
     seen.add(d.id);
     let r = rows.get(d.id);
     if (!r) {
-      const b = el("button", "dish"); b.setAttribute("role", "listitem");
+      const b = el("button", "dish"); b.setAttribute("role", "option"); b.dataset.id = d.id;
       b.append(svgUse(glyphFor(d), "glyph"), el("span", "d-name"), el("span", "d-eta"), el("span", "d-meta num"));
       const bar = el("span", "bar"); bar.append(el("i")); bar.append(svgUse("i-fork", "fork")); b.append(bar);
-      b.addEventListener("click", () => select(d.id));
+      b.addEventListener("click", (e) => pickClick(d.id, e));
+      b.addEventListener("contextmenu", (e) => { e.preventDefault(); if (!picked.has(d.id)) pickClick(d.id, {}); openCtx(e.clientX || b.getBoundingClientRect().left + 40, e.clientY || b.getBoundingClientRect().bottom - 8); });
       r = { el: b }; rows.set(d.id, r);
     }
     const b = r.el;
     if (list.children[i] !== b) list.insertBefore(b, list.children[i] || null);
     b.className = "dish " + d.status;
-    b.setAttribute("aria-current", d.id === selected);
+    b.setAttribute("aria-current", d.id === selected && picked.size <= 1);
+    b.setAttribute("aria-selected", picked.size > 1 && picked.has(d.id));
     const shown = d.kind === "video" && d.video && d.video.title ? d.video.title : d.filename;
     const nm = b.querySelector(".d-name"); if (nm.textContent !== shown) { nm.textContent = shown; b.title = d.filename; }
     const [cls, big, small] = etaBox(d), eb = b.querySelector(".d-eta");
@@ -957,9 +1010,115 @@ function renderList() {
   if (!shown.length) {
     let e = list.querySelector(".empty-plate");
     if (!e) { e = el("div", "empty-plate"); list.append(e); }
-    e.replaceChildren(el("p", "serif", latest.length ? "Nothing here." : "The plate is clean."), el("p", "", latest.length ? "Try another filter." : "Paste a link above, drop a .torrent here, or press / to start typing."));
+    e.replaceChildren(el("p", "serif", query ? `Nothing matches “${query}”.` : latest.length ? "Nothing here." : "The plate is clean."), el("p", "", query ? "Search looks at names, links and channels." : latest.length ? "Try another filter." : "Paste a link above, drop a .torrent here, or press / to start typing."));
   } else { const e = list.querySelector(".empty-plate"); if (e) e.remove(); }
 }
+
+/* ===== picking several ===== */
+const visibleIds = () => [...$("list").querySelectorAll(".dish")].map((b) => b.dataset.id);
+function pickClick(id, e) {
+  const ids = visibleIds();
+  if (e.shiftKey && anchor && ids.includes(anchor)) {
+    const a = ids.indexOf(anchor), b = ids.indexOf(id);
+    const range = ids.slice(Math.min(a, b), Math.max(a, b) + 1);
+    picked = e.metaKey || e.ctrlKey ? new Set([...picked, ...range]) : new Set(range);
+    select(id, true, true);
+  } else if (e.metaKey || e.ctrlKey) {
+    if (picked.has(id) && picked.size > 1) { picked.delete(id); select([...picked].pop(), true, true); }
+    else { picked.add(id); select(id, true, true); }
+    anchor = id;
+  } else select(id);
+}
+const pickedDownloads = () => latest.filter((d) => picked.has(d.id));
+const unfinished = (d) => d.status !== "completed" && d.status !== "seeding";
+const onDisk = (d) => d.status === "completed" || d.status === "seeding" || (d.kind === "torrent" && d.done > 0);
+function ask(title, text, names, yes) {
+  return new Promise((done) => {
+    $("askTitle").textContent = title; $("askText").textContent = text; $("askYes").textContent = yes;
+    $("askList").replaceChildren(...names.slice(0, 6).map((n) => el("li", "", n)), ...(names.length > 6 ? [el("li", "", `and ${names.length - 6} more`)] : []));
+    const dlg = $("ask"), finish = (v) => { dlg.close(); done(v); };
+    $("askYes").onclick = () => finish(true); $("askNo").onclick = () => finish(false); dlg.oncancel = (e) => { e.preventDefault(); finish(false); };
+    dlg.showModal(); $("askNo").focus();
+  });
+}
+async function bulk(action, list = pickedDownloads()) {
+  if (!list.length) return;
+  const n = list.length, many = n > 1, names = list.map(nameOf);
+  if (action === "delete") {
+    const files = list.filter(onDisk).length;
+    if (!(await ask(many ? `Delete ${n} downloads from your disk?` : `Delete “${names[0]}” from your disk?`,
+      `${files ? (many ? `The ${files === n ? "" : files + " "}finished files go too. ` : "The file goes too. ") : ""}Unfinished parts are thrown away. This can’t be undone.`, many ? names : [], "Delete from disk"))) return;
+  } else if (action === "remove" && list.some(unfinished) && list.some((d) => d.done > 0)) {
+    const u = list.filter(unfinished).length;
+    if (!(await ask(many ? `Remove ${n} downloads?` : `Remove “${names[0]}”?`, `${u === 1 ? "The unfinished one loses" : `The ${u} unfinished ones lose`} the progress made so far. Finished files stay on your disk.`, many ? names : [], "Remove"))) return;
+  }
+  const req = (d) => action === "remove" || action === "delete" ? api("DELETE", `/api/downloads/${d.id}` + (action === "delete" ? "?deleteFile=1" : "")) : api("POST", `/api/downloads/${d.id}/${action}`);
+  const res = await Promise.allSettled(list.map(req));
+  const bad = res.filter((r) => r.status === "rejected");
+  if (action === "remove" || action === "delete") { picked.clear(); selected = null; userPicked = false; room = null; }
+  const verb = { pause: "Paused", resume: "Resumed", retry: "Trying again:", remove: "Removed", delete: "Deleted" }[action] || "Done:";
+  toast(bad.length ? bad[0].reason.message : many ? `${verb} ${n} downloads` : action === "remove" ? "Removed from the list" : action === "delete" ? "Deleted from your disk" : `${verb} ${names[0]}`);
+  renderList(); renderFocus();
+}
+function closeCtx() { $("ctx").hidden = true; }
+function openCtx(x, y) {
+  const list = pickedDownloads(); if (!list.length) return;
+  const one = list.length === 1 ? list[0] : null, m = $("ctx"); m.replaceChildren();
+  const item = (label, fn, opts = {}) => { const b = el("button", opts.danger ? "danger" : ""); b.setAttribute("role", "menuitem"); b.append(el("span", "", label)); if (opts.key) b.append(el("kbd", "", opts.key)); b.onclick = () => { closeCtx(); fn(); }; m.append(b); };
+  m.append(el("div", "ctx-head", one ? nameOf(one) : `${list.length} downloads`));
+  if (one && one.media && (one.status === "completed" || one.status === "downloading" || one.status === "seeding")) item("Play", () => act(one, "play"), { key: "P" });
+  if (one && one.status === "completed") { item("Open", () => act(one, "open")); }
+  if (one) item("Show in folder", () => act(one, "reveal"));
+  if (list.some((d) => isActive(d) || d.status === "seeding")) item(list.every((d) => d.status === "seeding") ? "Stop sharing" : "Pause", () => bulk("pause", list.filter((d) => isActive(d) || d.status === "seeding")), { key: "Space" });
+  if (list.some((d) => d.status === "paused")) item("Resume", () => bulk("resume", list.filter((d) => d.status === "paused")), { key: "Space" });
+  if (list.some((d) => d.status === "error")) item("Try again", () => bulk("retry", list.filter((d) => d.status === "error")));
+  item(one ? "Copy link" : "Copy links", async () => { const t = list.map((d) => d.url).join("\n"); try { await navigator.clipboard.writeText(t); toast(one ? "Link copied" : `${list.length} links copied`); } catch (e) { toast("Couldn’t copy"); } });
+  m.append(el("hr"));
+  item(one ? "Remove from list" : `Remove ${list.length} from list`, () => bulk("remove", list), { key: "Del" });
+  item(one ? "Delete from disk…" : `Delete ${list.length} from disk…`, () => bulk("delete", list), { danger: true, key: "⇧Del" });
+  m.hidden = false;
+  const r = m.getBoundingClientRect();
+  m.style.left = Math.max(8, Math.min(x, innerWidth - r.width - 8)) + "px";
+  m.style.top = Math.max(8, Math.min(y, innerHeight - r.height - 8)) + "px";
+  m.querySelector("button").focus({ preventScroll: true });
+}
+document.addEventListener("mousedown", (e) => { if (!e.target.closest("#ctx")) closeCtx(); });
+addEventListener("blur", closeCtx); addEventListener("resize", closeCtx);
+$("list").addEventListener("scroll", closeCtx);
+$("ctx").addEventListener("keydown", (e) => {
+  const items = [...$("ctx").querySelectorAll("button")], i = items.indexOf(document.activeElement);
+  if (e.key === "Escape") { e.preventDefault(); closeCtx(); }
+  if (e.key === "ArrowDown") { e.preventDefault(); items[(i + 1) % items.length].focus(); }
+  if (e.key === "ArrowUp") { e.preventDefault(); items[(i - 1 + items.length) % items.length].focus(); }
+});
+function renderBulk() {
+  room = null;
+  const list = pickedDownloads(), f = $("focus"); f.replaceChildren();
+  const w = el("section", "bulk"), size = list.reduce((a, d) => a + Math.max(0, d.size), 0);
+  const counts = {}; for (const d of list) { const k = d.status === "completed" ? "finished" : d.status === "downloading" ? "downloading" : d.status === "error" ? "failed" : d.status; counts[k] = (counts[k] || 0) + 1; }
+  w.append(el("h1", "", `${list.length} downloads`), el("p", "lede num", [size ? bytes(size) : "", Object.entries(counts).map(([k, n]) => `${n} ${k}`).join(", ")].filter(Boolean).join(" · ")));
+  const row = el("div", "row"), btn = (label, cls, fn) => { const b = el("button", "btn " + cls, label); b.onclick = fn; row.append(b); };
+  if (list.some((d) => isActive(d) || d.status === "seeding")) btn("Pause", "", () => bulk("pause", list.filter((d) => isActive(d) || d.status === "seeding")));
+  if (list.some((d) => d.status === "paused")) btn("Resume", "gold", () => bulk("resume", list.filter((d) => d.status === "paused")));
+  if (list.some((d) => d.status === "error")) btn("Try again", "gold", () => bulk("retry", list.filter((d) => d.status === "error")));
+  btn("Remove from list", "", () => bulk("remove", list));
+  btn("Delete from disk…", "danger", () => bulk("delete", list));
+  w.append(row);
+  const ul = el("ul"); for (const d of list) { const li = el("li"); li.append(el("span", "", nameOf(d)), el("span", "num", d.status === "completed" ? bytes(d.size) : d.status === "downloading" && d.size > 0 ? `${Math.floor((d.done / d.size) * 100)}%` : d.status)); ul.append(li); }
+  w.append(ul, el("p", "tip-keys", "Shift-click picks a range, Ctrl- or ⌘-click adds or drops one. Right-click for more."));
+  f.append(w);
+}
+
+/* ===== search ===== */
+function openSearch() { $("searchRow").classList.add("open"); $("searchBtn").setAttribute("aria-expanded", "true"); $("q").focus(); $("q").select(); }
+function closeSearch() { query = ""; $("q").value = ""; $("searchRow").classList.remove("open"); $("searchBtn").setAttribute("aria-expanded", "false"); renderList(); }
+$("searchBtn").addEventListener("click", () => ($("searchRow").classList.contains("open") ? closeSearch() : openSearch()));
+$("q").addEventListener("input", () => { query = $("q").value.trim(); renderList(); });
+$("q").addEventListener("keydown", (e) => {
+  if (e.key === "Escape") { e.preventDefault(); closeSearch(); }
+  if (e.key === "Enter" || e.key === "ArrowDown") { e.preventDefault(); const first = visibleIds()[0]; if (first) { select(first); $("list").querySelector(".dish").focus(); } }
+});
+$("qClear").addEventListener("click", closeSearch);
 
 /* ===== focus ===== */
 let room = null; // built skeleton for the selected download
@@ -979,7 +1138,7 @@ function actionsFor(d) {
     case "completed": primary.push(["Open", "open", "gold", ""]); if (d.archive && !d.extracted) primary.push(["Extract", "extract", "", ""]); break;
   }
   const more = [["Show in folder", "reveal"], ["Copy link", "copy"], null, ["Remove from list", "remove"]];
-  if (d.status === "completed" || d.status === "seeding" || (d.kind === "torrent" && d.done > 0)) more.push(["Delete files…", "delete", "danger"]);
+  more.push(["Delete from disk…", "delete", "danger"]);
   return { primary, more };
 }
 async function act(d, a) {
@@ -987,11 +1146,7 @@ async function act(d, a) {
   if (a === "helpers") { getHelpers(); return; }
   if (a === "ffmpeg") { getHelpers(["ffmpeg"]); return; }
   if (a === "copy") { try { await navigator.clipboard.writeText(d.url); toast("Link copied"); } catch (e) { toast(d.url); } return; }
-  if (a === "remove" || a === "delete") {
-    if (a === "delete" && !confirm(`Delete “${d.filename}” from your disk? This can’t be undone.`)) return;
-    try { await api("DELETE", `/api/downloads/${d.id}` + (a === "delete" ? "?deleteFile=1" : "")); toast(a === "delete" ? "Files deleted" : "Removed from the list"); selected = null; userPicked = false; }
-    catch (e) { toast(e.message); } return;
-  }
+  if (a === "remove" || a === "delete") return bulk(a, [d]);
   if (a === "extract") toast("Unpacking…");
   try { await api("POST", `/api/downloads/${d.id}/${a}`); } catch (e) { toast(e.message); }
 }
@@ -1052,6 +1207,7 @@ function setTabs(d) {
 }
 
 function renderFocus() {
+  if (picked.size > 1) return renderBulk();
   const d0 = current();
   if (!d0) {
     if (latest.length && !userPicked) { const pick = latest.find(isActive) || latest[0]; selected = pick.id; connect(); }
@@ -1383,12 +1539,18 @@ document.querySelectorAll(".filters button").forEach((b) => b.addEventListener("
 
 /* ===== keyboard ===== */
 document.addEventListener("keydown", (e) => {
-  if (e.target.closest("input, textarea, select, dialog")) return;
+  const mod = e.metaKey || e.ctrlKey;
+  if (mod && e.key.toLowerCase() === "f") { e.preventDefault(); openSearch(); return; }
+  if (e.target.closest("input, textarea, select, dialog, #ctx")) return;
   if (e.key === "/") { e.preventDefault(); input.focus(); return; }
-  const ids = [...$("list").querySelectorAll(".dish")].map((b) => [...rows.entries()].find(([, r]) => r.el === b)[0]);
-  const i = ids.indexOf(selected);
-  if (e.key === "j" || e.key === "ArrowDown") { e.preventDefault(); if (ids.length) select(ids[Math.min(ids.length - 1, i + 1)]); }
-  if (e.key === "k" || e.key === "ArrowUp") { e.preventDefault(); if (ids.length) select(ids[Math.max(0, i - 1)]); }
+  const ids = visibleIds(), i = ids.indexOf(selected);
+  const move = (j) => { if (!ids.length) return; const id = ids[Math.max(0, Math.min(ids.length - 1, j))]; if (e.shiftKey) { picked.add(id); if (!anchor) anchor = selected; select(id, true, true); } else select(id); const b = $("list").querySelector(`[data-id="${id}"]`); if (b) b.scrollIntoView({ block: "nearest" }); };
+  if (e.key === "j" || e.key === "ArrowDown") { e.preventDefault(); move(i + 1); return; }
+  if (e.key === "k" || e.key === "ArrowUp") { e.preventDefault(); move(i - 1); return; }
+  if (mod && e.key.toLowerCase() === "a" && ids.length) { e.preventDefault(); picked = new Set(ids); anchor = ids[0]; select(selected || ids[0], true, true); return; }
+  if ((e.key === "Delete" || e.key === "Backspace") && picked.size) { e.preventDefault(); bulk(e.shiftKey ? "delete" : "remove"); return; }
+  if (e.key === "Escape" && picked.size > 1) { select(selected); return; }
+  if (picked.size > 1 && e.key === " ") { e.preventDefault(); const l = pickedDownloads(); bulk(l.some((d) => isActive(d) || d.status === "seeding") ? "pause" : "resume"); return; }
   const d = current(); if (!d) return;
   if (e.key === " ") { e.preventDefault(); act(d, isActive(d) || d.status === "seeding" ? "pause" : d.status === "paused" ? "resume" : d.status === "error" ? "retry" : ""); }
   if (e.key === "p" && d.media) act(d, "play");

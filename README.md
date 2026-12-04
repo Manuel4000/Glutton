@@ -54,16 +54,29 @@ Settings → Smarts.
 
 ## Quick start
 
-1. Download the program for your computer from the [latest release](../../releases/latest):
-   - Windows: `glutton-windows-amd64.exe` (or `-arm64`)
-   - Mac (Apple Silicon): `glutton-macos-arm64`. Intel Mac: `glutton-macos-amd64`
-   - Linux: `glutton-linux-amd64` (or `-arm64`)
-2. Run it. On Windows, double-click it. On Mac and Linux, run `chmod +x glutton-*` then `./glutton-macos-arm64`.
-   Your browser opens at `http://127.0.0.1:7171`.
-3. Paste a link and press Enter.
+Download Glutton for your computer from the [latest release](../../releases/latest) and open it
+like any other app. It opens in its own window, and closing the window quits it. Anything
+unfinished carries on the next time you open it.
 
-macOS blocks unsigned apps the first time. Either right-click the file and choose Open, or run
-`xattr -d com.apple.quarantine glutton-macos-arm64`.
+- **Windows:** `Glutton-windows-amd64.exe` (`-arm64` for ARM PCs). Double-click it. The first
+  time, Windows SmartScreen may say it protected your PC, because the app isn't signed with a paid
+  certificate: choose **More info › Run anyway**. Pin it to the taskbar or Start to keep it handy.
+- **Mac:** `Glutton-macos.zip`. Unzip it and drag **Glutton** into Applications. The first time,
+  right-click it and choose **Open**, because it isn't notarised by Apple. If macOS says it is
+  damaged, run `xattr -cr /Applications/Glutton.app` once.
+- **Linux:** `glutton-linux-amd64` (or `-arm64`). Run `chmod +x glutton-linux-amd64` then open
+  it; it adds itself to your app menu the first time.
+
+The window is drawn by Chrome, Edge, Brave or Chromium in app mode, with a private profile of its
+own: no tabs, no address bar, nothing shared with your everyday browsing. Every Windows 10 and 11
+PC has Edge. Without any of these, Glutton opens in your default browser instead.
+
+Paste a link and press Enter.
+
+**Getting around the list:** Shift-click picks a range of downloads, Ctrl-click (⌘-click on a Mac)
+adds or drops one, and right-click opens a menu for whatever is picked: pause, resume, copy links,
+remove from the list, or delete from disk. `Delete` removes, `Shift+Delete` deletes from disk,
+`Ctrl+A` picks everything shown, and `Ctrl+F` (⌘F) searches by name, link or channel.
 
 ### Downloads that need your login
 
@@ -175,6 +188,14 @@ What the BitTorrent engine does, all written from scratch:
 
 Not supported yet: uTP (peers are reached over TCP only) and BitTorrent v2-only torrents.
 
+## Running it differently
+
+- `glutton serve` runs Glutton in the background without a window, for a home server or NAS.
+  Add `--listen 0.0.0.0:7171` to use it from other devices (the page asks for the key from
+  `glutton token`), or `--open` to also open a window.
+- On Windows, `glutton-cli-windows-amd64.exe` is the same program built for terminals and scripts.
+- Messages are logged to `glutton.log` in the data folder.
+
 ## Terminal
 
 ```
@@ -191,7 +212,7 @@ glutton add <url>                                      # send to the running app
 glutton peek https://example.com/big.zip               # list what's inside a remote zip
 glutton peek https://example.com/big.zip docs/a.pdf    # pull just that file out of it
 glutton grab https://example.com/downloads/            # list every file linked from a page
-glutton serve --listen 0.0.0.0:7171 --no-open          # headless, e.g. on a home server
+glutton serve --listen 0.0.0.0:7171                    # no window, e.g. on a home server
 glutton token                                          # print the API key
 ```
 
@@ -272,6 +293,10 @@ Data lives in `%AppData%\Glutton` (Windows), `~/Library/Application Support/Glut
 ## Build from source
 
 You need Go 1.24 or newer. There are no third-party packages.
+
+For the Windows app, add `-H windowsgui` to the link flags (no console window); the icon is
+already in `rsrc_windows_*.syso`, made with `go run packaging/windows/winres/main.go`. For the Mac
+app, `packaging/macos/make-app.sh <binary> <folder> <version>` wraps a build into `Glutton.app`.
 
 ```
 git clone <this repository's URL> && cd glutton

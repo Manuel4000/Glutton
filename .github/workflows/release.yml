@@ -1,6 +1,6 @@
 name: Release
 
-# Push a tag like v2.0.0 and this builds every program, the browser extension and a
+# Push a tag like v2.2.0 and this builds the apps for every system, the browser extension and a
 # SHA256SUMS file, then publishes them as a GitHub release.
 on:
   push:
@@ -10,7 +10,7 @@ permissions:
   contents: write
 
 jobs:
-  release:
+  build:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -18,22 +18,61 @@ jobs:
         with:
           go-version-file: go.mod
       - run: go test ./...
-      - name: Build
+      - name: Build Windows and Linux
         run: |
           set -e
-          VERSION="${GITHUB_REF_NAME#v}"
+          V="${GITHUB_REF_NAME#v}"
+          L="-s -w -X main.version=$V"
           mkdir dist
-          for target in windows/amd64 windows/arm64 darwin/amd64 darwin/arm64 linux/amd64 linux/arm64; do
-            os="${target%/*}"; arch="${target#*/}"
-            name="$os"; [ "$os" = darwin ] && name=macos
-            ext=""; [ "$os" = windows ] && ext=".exe"
-            CGO_ENABLED=0 GOOS="$os" GOARCH="$arch" go build -trimpath \
-              -ldflags="-s -w -X main.version=$VERSION" \
-              -o "dist/glutton-$name-$arch$ext" .
+          for arch in amd64 arm64; do
+            # The app: opens in its own window, no console. The icon comes from rsrc_windows_*.syso.
+            CGO_ENABLED=0 GOOS=windows GOARCH=$arch go build -trimpath -ldflags="$L -H windowsgui" -o "dist/Glutton-windows-$arch.exe" .
+            # For scripts and terminals.
+            CGO_ENABLED=0 GOOS=windows GOARCH=$arch go build -trimpath -ldflags="$L" -o "dist/glutton-cli-windows-$arch.exe" .
+            CGO_ENABLED=0 GOOS=linux GOARCH=$arch go build -trimpath -ldflags="$L" -o "dist/glutton-linux-$arch" .
           done
           (cd extension && zip -qr ../dist/glutton-extension.zip .)
-          (cd dist && sha256sum * > SHA256SUMS)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dist-main
+          path: dist/
+
+  macos:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - name: Build Glutton.app (Apple Silicon and Intel in one)
+        run: |
+          set -e
+          V="${GITHUB_REF_NAME#v}"
+          for arch in arm64 amd64; do
+            CGO_ENABLED=0 GOOS=darwin GOARCH=$arch go build -trimpath -ldflags="-s -w -X main.version=$V" -o "glutton-$arch" .
+          done
+          mkdir dist
+          lipo -create -output dist/glutton-macos glutton-arm64 glutton-amd64
+          packaging/macos/make-app.sh dist/glutton-macos . "$V"
+          codesign --force --deep --sign - Glutton.app
+          ditto -c -k --sequesterRsrc --keepParent Glutton.app dist/Glutton-macos.zip
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dist-macos
+          path: dist/
+
+  publish:
+    needs: [build, macos]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: dist-*
+          merge-multiple: true
+          path: dist
       - name: Publish
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release create "$GITHUB_REF_NAME" dist/* --title "Glutton $GITHUB_REF_NAME" --generate-notes
+        run: |
+          cd dist && sha256sum * > SHA256SUMS && cd ..
+          gh release create "$GITHUB_REF_NAME" dist/* --repo "$GITHUB_REPOSITORY" --title "Glutton $GITHUB_REF_NAME" --generate-notes

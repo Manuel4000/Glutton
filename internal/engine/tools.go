@@ -232,7 +232,7 @@ func (m *Manager) nodeRuntime() (string, bool) {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 	defer cancel()
-	out, err := exec.CommandContext(ctx, p, "--version").Output()
+	out, err := noWindow(exec.CommandContext(ctx, p, "--version")).Output()
 	if err != nil {
 		return "", false
 	}

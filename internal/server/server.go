@@ -21,6 +21,7 @@ import (
 	"runtime"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"glutton/internal/engine"
@@ -52,7 +53,11 @@ type Server struct {
 	loopback bool
 	port     string
 	mux      *http.ServeMux
+	pages    atomic.Int32 // Glutton pages open right now (for quitting when the window closes)
 }
+
+// Pages reports how many Glutton pages are open.
+func (s *Server) Pages() int { return int(s.pages.Load()) }
 
 func New(mgr *engine.Manager, dataDir, listen string) *Server {
 	host, port, _ := net.SplitHostPort(listen)
@@ -410,6 +415,8 @@ func (s *Server) events(w http.ResponseWriter, r *http.Request) {
 	}
 	w.Header().Set("Content-Type", "text/event-stream")
 	w.Header().Set("Cache-Control", "no-store")
+	s.pages.Add(1)
+	defer s.pages.Add(-1)
 	focus := r.URL.Query().Get("focus")
 	t := time.NewTicker(500 * time.Millisecond)
 	defer t.Stop()

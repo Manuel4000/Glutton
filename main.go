@@ -9,8 +9,10 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"io"
 	"net"
 	"net/http"
+	neturl "net/url"
 	"os"
 	"os/exec"
 	"os/signal"
@@ -26,16 +28,17 @@ import (
 )
 
 // version is set at release time with -ldflags "-X main.version=…".
-var version = "2.1.0"
+var version = "2.2.0"
 
 const usage = `Glutton %s — fast, adaptive downloads
 
-  glutton                         open the Glutton app in your browser
+  glutton                         open the Glutton app (its own window; closing it quits)
+  glutton open [link]             same, and put a link in the box
   glutton <url> [options]         download in this terminal (http, magnet, .torrent, YouTube)
   glutton add <url|curl> [...]    send links to the running app
   glutton peek <zip-url> [file...]  list a remote zip, or pull just some files out of it
   glutton grab <page-url>         list every downloadable file on a web page
-  glutton serve [--listen addr] [--no-open]   run the app (headless OK)
+  glutton serve [--listen addr] [--open]   run in the background without a window (headless OK)
   glutton token                   print the API token (for the browser extension)
 
 Download options:
@@ -57,17 +60,21 @@ Download options:
 
 func main() {
 	args := os.Args[1:]
+	fixPath()
 	if len(args) == 0 {
-		runApp("127.0.0.1:7171", true)
+		runApp("127.0.0.1:7171", modeWindow, nil)
 		return
 	}
+	attachConsole()
 	switch args[0] {
 	case "-h", "--help", "help":
 		fmt.Printf(usage, version)
 	case "-v", "--version", "version":
 		fmt.Println("glutton", version)
+	case "open":
+		runApp("127.0.0.1:7171", modeWindow, args[1:])
 	case "serve", "app":
-		listen, open := "127.0.0.1:7171", true
+		listen, mode := "127.0.0.1:7171", modeServer
 		for i := 1; i < len(args); i++ {
 			switch args[i] {
 			case "--listen", "-l":
@@ -75,11 +82,11 @@ func main() {
 					i++
 					listen = args[i]
 				}
-			case "--no-open":
-				open = false
+			case "--open":
+				mode = modeServerOpen
 			}
 		}
-		runApp(listen, open)
+		runApp(listen, mode, nil)
 	case "token":
 		fmt.Println(server.LoadToken(dataDir()))
 	case "add":
@@ -96,6 +103,20 @@ func main() {
 	default:
 		os.Exit(runGet(args))
 	}
+}
+
+// fixPath: apps opened from the Mac Finder get a bare PATH, which hides Homebrew's ffmpeg and yt-dlp.
+func fixPath() {
+	if runtime.GOOS != "darwin" {
+		return
+	}
+	path := os.Getenv("PATH")
+	for _, d := range []string{"/opt/homebrew/bin", "/usr/local/bin"} {
+		if !strings.Contains(":"+path+":", ":"+d+":") {
+			path += ":" + d
+		}
+	}
+	os.Setenv("PATH", path)
 }
 
 func dataDir() string {
@@ -121,37 +142,90 @@ func dataDir() string {
 
 // ---------- app mode ----------
 
-func runApp(listen string, open bool) {
+const (
+	modeWindow     = iota // its own window; quits when the window closes
+	modeServer            // background server, no window
+	modeServerOpen        // background server that also opens a window
+)
+
+// logf writes to the terminal when there is one, and to glutton.log in the data folder.
+var logOut io.Writer = os.Stdout
+
+func logf(format string, a ...any) {
+	fmt.Fprintf(logOut, time.Now().Format("2006-01-02 15:04:05 ")+format+"\n", a...)
+}
+
+func openLog() {
+	dir := dataDir()
+	os.MkdirAll(dir, 0o755)
+	p := filepath.Join(dir, "glutton.log")
+	if fi, err := os.Stat(p); err == nil && fi.Size() > 2<<20 {
+		os.Rename(p, p+".old")
+	}
+	if f, err := os.OpenFile(p, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o600); err == nil {
+		if _, err := os.Stdout.Stat(); err == nil {
+			logOut = io.MultiWriter(os.Stdout, f)
+		} else {
+			logOut = f
+		}
+	}
+}
+
+func runApp(listen string, mode int, links []string) {
+	openLog()
+	base := "http://" + displayAddr(listen)
+	page := base + "/"
+	if len(links) > 0 {
+		page += "?magnet=" + neturl.QueryEscape(strings.Join(links, "\n"))
+	}
 	ln, err := net.Listen("tcp", listen)
 	if err != nil {
-		// Already running? Just open it.
-		if isGlutton(listen) {
-			fmt.Println("Glutton is already running at http://" + displayAddr(listen))
-			if open {
-				openBrowser("http://" + displayAddr(listen))
+		if isGlutton(listen) { // already running: just show it
+			logf("Glutton is already running at %s", base)
+			if mode != modeServer {
+				if _, err := openAppWindow(page, filepath.Join(dataDir(), "window")); err != nil {
+					openBrowser(page)
+				}
 			}
 			return
 		}
+		logf("glutton: cannot listen on %s: %v", listen, err)
 		fmt.Fprintln(os.Stderr, "glutton: cannot listen on", listen+":", err)
 		os.Exit(1)
 	}
 	mgr := engine.NewManager(dataDir(), true)
 	srv := server.New(mgr, dataDir(), listen)
-	url := "http://" + displayAddr(listen)
-	fmt.Printf("Glutton %s running at %s  (Ctrl+C to quit)\n", version, url)
-	if open {
-		go func() { time.Sleep(300 * time.Millisecond); openBrowser(url) }()
-	}
 	go func() {
 		if err := http.Serve(ln, srv); err != nil {
-			fmt.Fprintln(os.Stderr, "glutton:", err)
+			logf("glutton: %v", err)
 		}
 	}()
+	quit := make(chan string, 2)
+	switch mode {
+	case modeWindow:
+		logf("Glutton %s started at %s", version, base)
+		installDesktopEntry()
+		win, err := openAppWindow(page, filepath.Join(dataDir(), "window"))
+		if err != nil {
+			logf("No app window (%v) — opening a browser tab instead", err)
+			openBrowser(page)
+		}
+		go windowLife(win, quit, srv.Pages)
+	case modeServerOpen:
+		fmt.Printf("Glutton %s running at %s  (Ctrl+C to quit)\n", version, base)
+		if _, err := openAppWindow(page, filepath.Join(dataDir(), "window")); err != nil {
+			openBrowser(page)
+		}
+	default:
+		fmt.Printf("Glutton %s running at %s  (Ctrl+C to quit)\n", version, base)
+	}
 	sig := make(chan os.Signal, 1)
 	signal.Notify(sig, os.Interrupt, syscall.SIGTERM)
-	<-sig
-	fmt.Println("\nSaving progress…")
+	go func() { <-sig; quit <- "asked to stop" }()
+	why := <-quit
+	logf("Quitting (%s) — saving progress", why)
 	mgr.Shutdown()
+	logf("Saved. Bye.")
 }
 
 func displayAddr(listen string) string {

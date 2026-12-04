@@ -256,7 +256,7 @@ func (m *Manager) ytdlp(ctx context.Context, page string, playlist, fresh bool) 
 	run := func(args []string) ([]byte, string, error) {
 		cctx, cancel := context.WithTimeout(ctx, 2*time.Minute)
 		defer cancel()
-		cmd := exec.CommandContext(cctx, bin, append(args, "--", page)...)
+		cmd := noWindow(exec.CommandContext(cctx, bin, append(args, "--", page)...))
 		var out, errb bytes.Buffer
 		cmd.Stdout, cmd.Stderr = &out, &errb
 		err := cmd.Run()
@@ -314,7 +314,7 @@ func (m *Manager) selfUpdate(ctx context.Context, bin string) bool {
 	m.tools.mu.Unlock()
 	cctx, cancel := context.WithTimeout(ctx, 3*time.Minute)
 	defer cancel()
-	out, err := exec.CommandContext(cctx, bin, "-U").CombinedOutput()
+	out, err := noWindow(exec.CommandContext(cctx, bin, "-U")).CombinedOutput()
 	return err == nil && strings.Contains(string(out), "Updated yt-dlp")
 }
 
@@ -1037,7 +1037,7 @@ func (d *Download) joinStreams() error {
 			args = append(args, "-movflags", "+faststart")
 		}
 		args = append(args, "-f", format, tmp)
-		cmd := exec.CommandContext(d.ctx, ffmpeg, args...)
+		cmd := noWindow(exec.CommandContext(d.ctx, ffmpeg, args...))
 		msg, err := cmd.CombinedOutput()
 		if err != nil {
 			os.Remove(tmp)
