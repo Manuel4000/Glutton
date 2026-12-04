@@ -1365,7 +1365,7 @@ function graph(svg, hist, label, d) {
 }
 
 const KIND = {
-  ramp: ["ramp", ""], split: ["split", "hot"], evict: ["swap", "gold"], throttle: ["limit", "bad"], race: ["race", "hot"], share: ["share", "ok"], net: ["networks", "ok"], learn: ["learned", "ok"], mirror: ["mirror", "gold"], error: ["error", "bad"],
+  ramp: ["ramp", ""], split: ["split", "hot"], evict: ["swap", "gold"], throttle: ["limit", "bad"], race: ["race", "hot"], share: ["share", "ok"], net: ["networks", "ok"], diag: ["diagnosis", "gold"], learn: ["learned", "ok"], mirror: ["mirror", "gold"], error: ["error", "bad"],
   done: ["done", "ok"], tracker: ["tracker", ""], dht: ["DHT", ""], pex: ["PEX", ""], meta: ["details", ""], peer: ["swarm", ""], hash: ["check", "ok"], endgame: ["endgame", "hot"],
   webseed: ["web seed", "gold"], check: ["disk", ""], seed: ["sharing", "ok"], spread: ["edges", "hot"], info: ["note", ""], zip: ["zip", "gold"], focus: ["stream", "hot"], lan: ["LAN", "ok"], files: ["files", ""],
 };
@@ -1441,6 +1441,7 @@ function hood(P, d) {
   if (t) add("Info hash", t.infoHash);
   add("Checksum", d.checksum ? `${d.checksum}${d.verify ? ` — ${d.verify === "ok" ? "verified" : d.verify}` : ""}${d.sumSource ? ` (from ${d.sumSource})` : ""}` : "");
   add("Unpacked into", d.extracted); add("Speed limit", d.rateLimit > 0 ? spd(d.rateLimit) : ""); add("Appetite", (APPETITE[d.greed] || ["—"])[0]);
+  add("Server’s speed limit", d.limit);
   const hs = (d.tlsFull || 0) + (d.tlsResumed || 0);
   add("TLS handshakes", hs ? `${hs}, ${d.tlsResumed || 0} resumed from a shared session` : "");
   s.append(kv);

@@ -238,6 +238,8 @@ type Download struct {
 
 	vid videoState // video pages: the streams being downloaded
 	ph  *prehash   // hashes of the finished start of the file, kept up to date
+
+	diag limitDiag // what kind of speed limit the server has
 }
 
 // tryDedup finishes instantly when an identical file (same SHA-256) is already on disk.
@@ -1085,6 +1087,7 @@ func (d *Download) adaptLocked(now time.Time, active int) {
 			}
 		}
 	}
+	d.diagnoseLocked(now, active, cur)
 }
 
 // evictSlowLocked restarts a connection running far below its peers: a fresh
