@@ -1,16 +1,25 @@
 name: Release
 
-# Push a tag like v2.5.0. This builds one download per system, signs the Windows programs and
-# installer when code signing is set up (see CODE_SIGNING.md), records where each file was built
-# (GitHub artifact attestations), and publishes the release with notes from CHANGELOG.md.
+# Start a release either way:
+#   - on GitHub: Actions › Release › Run workflow, and type the version (like 2.5.0), or
+#   - push a tag like v2.5.0.
+# This builds one download per system, signs the Windows programs and installer when code signing
+# is set up (see CODE_SIGNING.md), records where each file was built (GitHub artifact
+# attestations), and publishes the release, tagged v<version>, with notes from CHANGELOG.md.
 on:
   push:
     tags: ["v*"]
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Version to release, like 2.5.0 (CHANGELOG.md should have a section for it)"
+        required: true
 
 permissions:
   contents: read
 
 env:
+  RELEASE: ${{ inputs.version || github.ref_name }}
   # Code signing switches itself on once these repository variables exist (Settings › Secrets
   # and variables › Actions › Variables), along with the SIGNPATH_API_TOKEN secret.
   SIGN: ${{ vars.SIGNPATH_ORGANIZATION_ID != '' }}
@@ -30,7 +39,7 @@ jobs:
         run: |
           if [ ! -f "/c/Program Files (x86)/Inno Setup 6/ISCC.exe" ]; then choco install innosetup --no-progress -y; fi
       - name: Build the programs
-        run: packaging/windows/build.sh exes "${GITHUB_REF_NAME#v}" "https://github.com/$GITHUB_REPOSITORY"
+        run: packaging/windows/build.sh exes "${RELEASE#v}" "https://github.com/$GITHUB_REPOSITORY"
 
       - name: Upload the programs for signing
         if: env.SIGN == 'true'
@@ -56,7 +65,7 @@ jobs:
         run: cp -R signed-programs/. build/
 
       - name: Build the installers and portable zips
-        run: packaging/windows/build.sh package "${GITHUB_REF_NAME#v}" "https://github.com/$GITHUB_REPOSITORY"
+        run: packaging/windows/build.sh package "${RELEASE#v}" "https://github.com/$GITHUB_REPOSITORY"
 
       - name: Upload the installers for signing
         if: env.SIGN == 'true'
@@ -94,7 +103,7 @@ jobs:
         with:
           go-version-file: go.mod
       - run: go test ./...
-      - run: ONLY=linux,extension packaging/package.sh "${GITHUB_REF_NAME#v}" "https://github.com/$GITHUB_REPOSITORY"
+      - run: ONLY=linux,extension packaging/package.sh "${RELEASE#v}" "https://github.com/$GITHUB_REPOSITORY"
       - run: rm -f dist/SHA256SUMS
       - uses: actions/upload-artifact@v4
         with:
@@ -108,7 +117,7 @@ jobs:
       - uses: actions/setup-go@v5
         with:
           go-version-file: go.mod
-      - run: ONLY=macos packaging/package.sh "${GITHUB_REF_NAME#v}" "https://github.com/$GITHUB_REPOSITORY"
+      - run: ONLY=macos packaging/package.sh "${RELEASE#v}" "https://github.com/$GITHUB_REPOSITORY"
       - run: rm -f dist/SHA256SUMS
       - uses: actions/upload-artifact@v4
         with:
@@ -135,15 +144,15 @@ jobs:
           subject-path: dist/*
       - name: Release notes
         run: |
-          V="${GITHUB_REF_NAME#v}"
+          V="${RELEASE#v}"
           sed -e "s|@VERSION@|$V|g" -e "s|@REPO@|$GITHUB_REPOSITORY|g" packaging/release-notes.md > notes.md
           awk -v v="$V" '/^## /{p = index($0, "## " v) == 1; next} p' CHANGELOG.md >> notes.md
       - name: Publish
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release create "$GITHUB_REF_NAME" dist/* --repo "$GITHUB_REPOSITORY" --title "Glutton ${GITHUB_REF_NAME#v}" --notes-file notes.md
+        run: gh release create "v${RELEASE#v}" dist/* --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "Glutton ${RELEASE#v}" --notes-file notes.md
       - name: winget manifests
-        run: packaging/windows/winget.sh "${GITHUB_REF_NAME#v}" "$GITHUB_REPOSITORY" "${{ vars.WINGET_ID || 'Glutton.Glutton' }}" dist winget
+        run: packaging/windows/winget.sh "${RELEASE#v}" "$GITHUB_REPOSITORY" "${{ vars.WINGET_ID || 'Glutton.Glutton' }}" dist winget
       - uses: actions/upload-artifact@v4
         with:
           name: winget-manifests
