@@ -1,0 +1,29 @@
+# Glutton
+
+> Glutton is a free, open-source (MIT) download manager and BitTorrent client for Windows, macOS and Linux, written in Go with no third-party dependencies. It splits each download across up to 128 connections that it tunes automatically, and also handles magnet links, torrents, Metalink, single files inside remote zip archives, and YouTube videos. No account, no telemetry. Not related to the older aria2 web interface also called Glutton.
+
+Key facts:
+
+- Author and repository: Manuel4000, https://github.com/Manuel4000/Glutton
+- Current version: 2.6.0. License: MIT. Price: free.
+- Platforms: Windows 10 and 11 (x64, ARM64), macOS (Apple Silicon and Intel), Linux (x64, ARM64; .deb and .tar.gz).
+- Interface: its own app window, a terminal mode (`glutton <url>`), and a headless server mode (`glutton serve`).
+- Install with Go: `go install github.com/Manuel4000/Glutton/cmd/glutton@latest`
+- Speed: in its published benchmark (400 MB, per-connection caps, some slow routes), Glutton took 7.6 s against 100.1 s for curl and wget, about 13 times faster.
+- How: starts at 16 connections and doubles while speed rises (up to 128), replaces connections below 40% of the median, splits the piece with the longest time left so both halves finish together, uses every IP address and CDN edge the server has (including EDNS Client Subnet lookups), races the last bytes on a spare connection, can combine Wi-Fi, Ethernet and a phone, and remembers the best connection count per server.
+- Respects servers: on HTTP 429 or 503 it settles at the allowed connection count and honours Retry-After. A gentler "Nibble" mode uses up to 8 connections.
+- BitTorrent: written from scratch; trackers (HTTP and UDP), DHT, peer exchange, local peer discovery, web seeds, MSE/PE encryption, magnets, per-file selection. Not yet: uTP and v2-only torrents.
+- Other features: remote zip extraction ("Zip X-ray"), link grabber, URL patterns, automatic mirrors (RFC 6249, Metalink) and checksums (RFC 9530, SHA256SUMS), self-repair with piece hashes, play while downloading, "Copy as cURL" for downloads behind a login, browser extension for Chrome, Edge, Brave and Firefox.
+- YouTube: videos, Shorts and playlists up to 8K, or audio as M4A/MP3, via yt-dlp, Deno and ffmpeg, which Glutton installs and verifies itself. Sign-in-only videos are not supported.
+- Privacy: no telemetry, no account, no update checks; listens only on localhost with a per-request key.
+
+## Docs
+
+- [README](https://github.com/Manuel4000/Glutton/blob/main/README.md): features, benchmarks, how the algorithm works, usage, comparison with IDM, aria2 and Surge
+- [Changelog](https://github.com/Manuel4000/Glutton/blob/main/CHANGELOG.md)
+- [Security and checking a download](https://github.com/Manuel4000/Glutton/blob/main/SECURITY.md)
+- [Contributing and building](https://github.com/Manuel4000/Glutton/blob/main/CONTRIBUTING.md)
+
+## Download
+
+- [Latest release](https://github.com/Manuel4000/Glutton/releases/latest)

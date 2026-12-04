@@ -14,7 +14,7 @@ import (
 	"strings"
 	"time"
 
-	"glutton/internal/server"
+	"github.com/Manuel4000/Glutton/internal/server"
 )
 
 // appBrowsers lists where Chromium-family browsers live, most preferred first.

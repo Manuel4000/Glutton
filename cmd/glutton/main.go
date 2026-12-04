@@ -23,8 +23,8 @@ import (
 	"syscall"
 	"time"
 
-	"glutton/internal/engine"
-	"glutton/internal/server"
+	"github.com/Manuel4000/Glutton/internal/engine"
+	"github.com/Manuel4000/Glutton/internal/server"
 )
 
 // version is set at release time with -ldflags "-X main.version=…".

@@ -1,0 +1,447 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Glutton: a free, open-source download manager for Windows, Mac and Linux</title>
+<meta name="description" content="Glutton is a free, open-source download manager and BitTorrent client for Windows, macOS and Linux. It splits each download across up to 128 self-tuning connections, and also handles magnets, torrents, Metalink, files inside remote zips and YouTube. No account, no telemetry.">
+<link rel="canonical" href="https://manuel4000.github.io/Glutton/">
+<link rel="icon" type="image/png" href="favicon.png">
+<link rel="apple-touch-icon" href="icon.png">
+<link rel="alternate" type="text/plain" title="Glutton, for language models" href="llms.txt">
+<meta name="theme-color" content="#92C0A6">
+
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Glutton">
+<meta property="og:title" content="Glutton: a download manager with no table manners">
+<meta property="og:description" content="Free, open-source download manager for Windows, Mac and Linux. Up to 128 self-tuning connections per file, plus torrents, magnets, zip X-ray and YouTube.">
+<meta property="og:url" content="https://manuel4000.github.io/Glutton/">
+<meta property="og:image" content="https://manuel4000.github.io/Glutton/social-preview.png">
+<meta property="og:image:width" content="1280">
+<meta property="og:image:height" content="640">
+<meta property="og:image:alt" content="Glutton: an engraving of a man with an impossibly wide mouth, about to eat a pink rat off a gold fork">
+<meta name="twitter:card" content="summary_large_image">
+
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@graph": [
+    {
+      "@type": "SoftwareApplication",
+      "@id": "https://manuel4000.github.io/Glutton/#app",
+      "name": "Glutton",
+      "alternateName": "Glutton download manager",
+      "description": "A free, open-source download manager and BitTorrent client for Windows, macOS and Linux. It splits each download across up to 128 connections that it tunes as it goes, and also handles magnet links, torrents, Metalink, single files inside remote zip archives, and YouTube videos.",
+      "url": "https://manuel4000.github.io/Glutton/",
+      "applicationCategory": "UtilitiesApplication",
+      "applicationSubCategory": "Download manager",
+      "operatingSystem": "Windows 10, Windows 11, macOS, Linux",
+      "softwareVersion": "2.6.0",
+      "downloadUrl": "https://github.com/Manuel4000/Glutton/releases/latest",
+      "installUrl": "https://github.com/Manuel4000/Glutton/releases/latest",
+      "license": "https://opensource.org/licenses/MIT",
+      "isAccessibleForFree": true,
+      "offers": { "@type": "Offer", "price": "0", "priceCurrency": "USD" },
+      "image": "https://manuel4000.github.io/Glutton/social-preview.png",
+      "screenshot": "https://manuel4000.github.io/Glutton/glutton.png",
+      "featureList": [
+        "Up to 128 connections per file, found automatically and remembered per server",
+        "Splits work by time left and steals work from slow connections",
+        "Uses every IP address and CDN edge a server has",
+        "Races the last bytes on two connections",
+        "Combines Wi-Fi, Ethernet and a phone connection",
+        "BitTorrent client with magnets, DHT, peer exchange, local discovery, web seeds and encryption",
+        "Downloads single files from inside remote zip archives",
+        "Finds mirrors and checksums automatically (Metalink, RFC 6249, RFC 9530)",
+        "YouTube videos, Shorts and playlists up to 8K",
+        "Browser extension for Chrome, Edge, Brave and Firefox",
+        "Terminal mode and headless server mode"
+      ],
+      "sameAs": ["https://github.com/Manuel4000/Glutton"]
+    },
+    {
+      "@type": "SoftwareSourceCode",
+      "@id": "https://manuel4000.github.io/Glutton/#source",
+      "name": "Glutton",
+      "codeRepository": "https://github.com/Manuel4000/Glutton",
+      "programmingLanguage": "Go",
+      "license": "https://opensource.org/licenses/MIT",
+      "targetProduct": { "@id": "https://manuel4000.github.io/Glutton/#app" }
+    },
+    {
+      "@type": "FAQPage",
+      "@id": "https://manuel4000.github.io/Glutton/#faq",
+      "mainEntity": [
+        {
+          "@type": "Question",
+          "name": "What is Glutton?",
+          "acceptedAnswer": { "@type": "Answer", "text": "Glutton is a free, open-source (MIT) download manager and BitTorrent client for Windows, macOS and Linux, written in Go with no third-party dependencies. It speeds up downloads by splitting each file across up to 128 connections that it tunes automatically, and it also handles magnet links, torrents, Metalink, files inside remote zip archives and YouTube videos." }
+        },
+        {
+          "@type": "Question",
+          "name": "Is Glutton free?",
+          "acceptedAnswer": { "@type": "Answer", "text": "Yes. Glutton is free and open source under the MIT license. There is no paid version, no account and no advertising." }
+        },
+        {
+          "@type": "Question",
+          "name": "Does Glutton collect data or phone home?",
+          "acceptedAnswer": { "@type": "Answer", "text": "No. Glutton has no telemetry, no account and no update checks. It only contacts what you ask it to download and, once, the official release pages of its YouTube components. It listens only on your own computer and runs without administrator rights." }
+        },
+        {
+          "@type": "Question",
+          "name": "How is Glutton faster than other download managers?",
+          "acceptedAnswer": { "@type": "Answer", "text": "Instead of a fixed number of connections, Glutton keeps doubling its connections while speed keeps rising, replaces connections that fall far below the median, splits the piece with the longest time left so that both connections finish together, spreads connections across every address and CDN edge a server has, and races the last bytes on a second connection. In its published benchmark it downloaded a 400 MB file 13 times faster than curl or wget." }
+        },
+        {
+          "@type": "Question",
+          "name": "Can Glutton download torrents and magnet links?",
+          "acceptedAnswer": { "@type": "Answer", "text": "Yes. Glutton includes a complete BitTorrent client written from scratch, with magnet links, HTTP and UDP trackers, the DHT, peer exchange, local peer discovery, web seeds, encryption and per-file selection." }
+        },
+        {
+          "@type": "Question",
+          "name": "Can Glutton download YouTube videos?",
+          "acceptedAnswer": { "@type": "Answer", "text": "Yes. Glutton downloads YouTube videos, Shorts and playlists up to 8K, or sound only as M4A or MP3. It installs yt-dlp, Deno and ffmpeg itself the first time and checks each against its published SHA-256. Videos that need a sign-in, such as age-restricted, private or members-only videos, are not supported." }
+        },
+        {
+          "@type": "Question",
+          "name": "How does Glutton compare with IDM and aria2?",
+          "acceptedAnswer": { "@type": "Answer", "text": "Internet Download Manager is paid and Windows-only, and you set its connection count yourself. aria2 is free and runs everywhere but is command-line only. Glutton is free, runs on Windows, Mac and Linux with its own window and a terminal mode, finds the connection count automatically, and adds BitTorrent, remote zip extraction and YouTube." }
+        },
+        {
+          "@type": "Question",
+          "name": "Why does Windows SmartScreen warn about Glutton?",
+          "acceptedAnswer": { "@type": "Answer", "text": "Until Glutton's releases are code-signed, Windows may say it protected your PC because it hasn't seen the file before. Choose More info, check that the app is Glutton, and choose Run anyway. Every release file has a SHA-256 checksum and a signed GitHub build attestation you can check." }
+        },
+        {
+          "@type": "Question",
+          "name": "Is this the same Glutton as the aria2 web interface?",
+          "acceptedAnswer": { "@type": "Answer", "text": "No. This Glutton, by Manuel4000, is a standalone download manager with its own download engine and BitTorrent client. It is unrelated to the older aria2 web interface that shares the name." }
+        }
+      ]
+    }
+  ]
+}
+</script>
+
+<style>
+:root {
+  --paper: #92C0A6;
+  --paper-rule: #6F9C83;
+  --ink: #111311;
+  --ink-soft: #2A3A31;
+  --maw: #000000;
+  --teeth: #F1E2A4;
+  --teeth-dim: #B9AF85;
+  --gold: #D6A632;
+  --gold-hi: #EBC650;
+  --rat: #E8587A;
+  --display: "Bodoni 72", "Bodoni MT", "Didot", "Big Caslon", "Libre Bodoni", "Playfair Display", Georgia, "Times New Roman", serif;
+  --sans: "Segoe UI Variable Text", "Segoe UI", -apple-system, BlinkMacSystemFont, "SF Pro Text", system-ui, Roboto, "Helvetica Neue", sans-serif;
+  --measure: 66ch;
+}
+* { box-sizing: border-box; }
+html { background: var(--paper); color: var(--ink); }
+body {
+  margin: 0;
+  font: 400 1.0625rem/1.6 var(--sans);
+  -webkit-font-smoothing: antialiased;
+}
+img { max-width: 100%; height: auto; display: block; }
+a { color: inherit; text-decoration-thickness: 1px; text-underline-offset: 0.18em; }
+a:hover { text-decoration-thickness: 2px; }
+:focus-visible { outline: 3px solid var(--rat); outline-offset: 3px; border-radius: 2px; }
+code { font-family: ui-monospace, "SF Mono", "Cascadia Mono", Consolas, monospace; font-size: 0.9em; }
+
+.wrap { max-width: 1180px; margin: 0 auto; padding: 0 clamp(20px, 5vw, 56px); }
+h1, h2, h3 { font-family: var(--display); font-weight: 700; line-height: 1.05; margin: 0; letter-spacing: -0.01em; }
+h2 { font-size: clamp(2.1rem, 4.4vw, 3.4rem); margin-bottom: 0.5em; }
+h3 { font-size: 1.45rem; }
+p { margin: 0 0 1em; max-width: var(--measure); }
+
+/* Hero */
+.hero { position: relative; overflow: hidden; }
+.hero .wrap {
+  display: grid;
+  grid-template-columns: minmax(0, 1.15fr) minmax(0, 0.85fr);
+  gap: clamp(24px, 4vw, 64px);
+  align-items: end;
+  min-height: min(92vh, 900px);
+}
+.hero-text { padding: clamp(48px, 9vh, 120px) 0 clamp(40px, 8vh, 96px); }
+.hero h1 {
+  font-size: clamp(4.5rem, 13vw, 10.5rem);
+  line-height: 0.86;
+  letter-spacing: -0.035em;
+  margin-left: -0.04em;
+}
+.tagline {
+  font-family: var(--display);
+  font-style: italic;
+  font-weight: 400;
+  font-size: clamp(1.6rem, 3.2vw, 2.5rem);
+  line-height: 1.15;
+  margin: 0.35em 0 1.1em;
+  max-width: 22ch;
+}
+.lede { font-size: 1.15rem; max-width: 52ch; color: var(--ink-soft); }
+.actions { display: flex; flex-wrap: wrap; gap: 14px 26px; align-items: center; margin-top: 1.8em; }
+.btn {
+  display: inline-block;
+  background: var(--gold);
+  color: var(--ink);
+  font-weight: 650;
+  font-size: 1.1rem;
+  padding: 0.85em 1.5em;
+  border: 2px solid var(--ink);
+  border-radius: 999px;
+  text-decoration: none;
+  box-shadow: 0 4px 0 var(--ink);
+}
+.btn:hover { background: var(--gold-hi); }
+.btn:active { transform: translateY(3px); box-shadow: 0 1px 0 var(--ink); }
+.small { font-size: 0.92rem; color: var(--ink-soft); }
+.mascot { align-self: stretch; display: flex; align-items: flex-end; }
+.mascot img { width: 100%; max-height: 88vh; object-fit: contain; object-position: bottom; }
+
+/* The maw: how a download runs */
+.maw { background: var(--maw); color: var(--teeth); padding: clamp(64px, 10vw, 128px) 0; }
+.maw h2 { color: var(--teeth); }
+.maw p { color: var(--teeth-dim); }
+.maw a { color: var(--teeth); }
+.timeline { list-style: none; margin: 2.4em 0 0; padding: 0; max-width: 980px; }
+.timeline li {
+  display: grid;
+  grid-template-columns: 9.5rem minmax(0, 1fr);
+  gap: 24px;
+  padding: 1.05em 0;
+  border-top: 1px solid #2B2A20;
+}
+.timeline li:last-child { border-bottom: 1px solid #2B2A20; }
+.timeline .when { font-family: var(--display); font-size: 1.5rem; line-height: 1.1; color: var(--gold); }
+.timeline .what { color: var(--teeth); max-width: 62ch; }
+.timeline strong { color: #fff; font-weight: 650; }
+.shot { margin: clamp(48px, 7vw, 88px) 0 0; }
+.shot img { border-radius: 10px; border: 1px solid #2B2A20; }
+.shot figcaption { color: var(--teeth-dim); font-size: 0.92rem; margin-top: 0.8em; max-width: 70ch; }
+
+/* Paper sections */
+section.paper { padding: clamp(64px, 9vw, 120px) 0; border-top: 1px solid var(--paper-rule); }
+.maw + section.paper { border-top: 0; }
+
+/* Benchmark bars */
+.bench { margin: 2em 0 1.2em; max-width: 920px; }
+.bar-row { display: grid; grid-template-columns: 15rem minmax(0, 1fr) 6.5rem; gap: 16px; align-items: center; padding: 0.45em 0; }
+.bar-row .label { font-size: 0.98rem; }
+.bar-row .time { font-variant-numeric: tabular-nums; text-align: right; font-weight: 600; white-space: nowrap; }
+.track { position: relative; height: 22px; }
+.bar { position: absolute; top: 0; bottom: 0; left: 0; background: var(--ink); border-radius: 0 3px 3px 0; }
+.bar.range { background: repeating-linear-gradient(90deg, var(--ink) 0 3px, transparent 3px 7px); }
+.bar.range .min { position: absolute; left: 0; top: 0; bottom: 0; background: var(--ink); }
+.bar-row.us .bar { background: var(--rat); }
+.bar-row.us .label, .bar-row.us .time { font-weight: 700; }
+.note { font-size: 0.95rem; color: var(--ink-soft); }
+
+/* Feature list */
+.menu { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 56px; margin: 2em 0 0; }
+.menu div { padding: 1.1em 0; border-top: 1px solid var(--paper-rule); }
+.menu dt { font-family: var(--display); font-weight: 700; font-size: 1.35rem; margin-bottom: 0.2em; }
+.menu dd { margin: 0; color: var(--ink-soft); max-width: 52ch; }
+
+/* Tables */
+.table-scroll { overflow-x: auto; margin: 1.8em 0 1em; }
+table { border-collapse: collapse; width: 100%; min-width: 620px; font-size: 0.98rem; }
+th, td { text-align: left; padding: 0.7em 0.9em 0.7em 0; border-bottom: 1px solid var(--paper-rule); vertical-align: top; }
+thead th { font-family: var(--display); font-size: 1.2rem; font-weight: 700; border-bottom: 2px solid var(--ink); }
+tbody th { font-weight: 600; }
+td.us, th.us { background: rgba(255, 255, 255, 0.16); padding-left: 0.9em; }
+pre {
+  background: var(--ink); color: var(--teeth);
+  padding: 1em 1.2em; border-radius: 8px; overflow-x: auto;
+  font-size: 0.95rem; line-height: 1.55; max-width: 860px;
+}
+
+/* FAQ */
+.faq { max-width: 820px; margin-top: 1.6em; }
+.faq details { border-top: 1px solid var(--paper-rule); }
+.faq details:last-child { border-bottom: 1px solid var(--paper-rule); }
+.faq summary {
+  cursor: pointer; list-style: none;
+  font-family: var(--display); font-weight: 700; font-size: 1.35rem;
+  padding: 0.85em 2em 0.85em 0; position: relative;
+}
+.faq summary::-webkit-details-marker { display: none; }
+.faq summary::after { content: "+"; position: absolute; right: 0.2em; top: 0.7em; font-family: var(--sans); font-weight: 400; font-size: 1.5rem; }
+.faq details[open] summary::after { content: "\2212"; }
+.faq details p { color: var(--ink-soft); padding-bottom: 0.6em; }
+
+footer { background: var(--ink); color: var(--paper); padding: 48px 0 56px; font-size: 0.95rem; }
+footer p { margin: 0.3em 0; }
+footer a { color: var(--teeth); }
+
+@media (max-width: 860px) {
+  .hero .wrap { grid-template-columns: 1fr; min-height: 0; }
+  .hero-text { padding-bottom: 8px; }
+  .mascot { justify-content: center; }
+  .mascot img { max-width: 420px; max-height: none; }
+  .menu { grid-template-columns: 1fr; }
+  .timeline li { grid-template-columns: 1fr; gap: 4px; }
+  .bar-row { grid-template-columns: minmax(0, 1fr) auto; gap: 4px 12px; }
+  .bar-row .label { grid-column: 1 / -1; }
+  .bar-row .track { grid-column: 1; }
+}
+@media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
+</style>
+</head>
+<body>
+
+<header class="hero">
+  <div class="wrap">
+    <div class="hero-text">
+      <h1>Glutton</h1>
+      <p class="tagline">A download manager with no table manners.</p>
+      <p class="lede">Glutton is a free, open-source download manager for Windows, Mac and Linux.
+        It splits each file across up to 128 connections, keeps the fast ones, replaces the slow
+        ones, and tunes itself as it goes. It also eats torrents, magnet links, single files from
+        inside remote zips, and YouTube.</p>
+      <div class="actions">
+        <a class="btn" href="https://github.com/Manuel4000/Glutton/releases/latest">Download Glutton</a>
+        <a href="https://github.com/Manuel4000/Glutton">See the source on GitHub</a>
+      </div>
+      <p class="small" style="margin-top:1.2em">Version 2.6.0. MIT license. About 9 MB, no account, no telemetry.</p>
+    </div>
+    <div class="mascot">
+      <img src="mascot.jpg" width="760" height="1121" alt="An engraving of a man with an impossibly wide mouth, about to eat a pink rat off a gold fork">
+    </div>
+  </div>
+</header>
+
+<main>
+<section class="maw" aria-labelledby="first-ten">
+  <div class="wrap">
+    <h2 id="first-ten">The first ten seconds of a download</h2>
+    <p>Most download managers ask a server for a file. Glutton asks up to 128 times at once, from
+      every address the server answers to, and keeps changing its mind about how.</p>
+    <ol class="timeline">
+      <li><span class="when">0 ms</span><span class="what">Asks for the whole file and <strong>starts writing the bytes that come back</strong>, instead of spending a round trip asking how big it is.</span></li>
+      <li><span class="when">0 ms</span><span class="what">Asks your DNS, Cloudflare's and Google's where the server lives, then asks Google again <strong>as if it lived in nine other places</strong>. Every live address a CDN hands out becomes a target.</span></li>
+      <li><span class="when">0.3 s</span><span class="what">Opens 16 connections, each taking a slice of whatever has the longest time left.</span></li>
+      <li><span class="when">1 to 6 s</span><span class="what">While speed keeps climbing, it <strong>doubles</strong>: 16, 32, 64, 128. When doubling stops paying, it adds an eighth at a time and backs off if speed drops.</span></li>
+      <li><span class="when">Any time</span><span class="what">A connection doing under 40% of the median is <strong>closed and replaced</strong>. One that finishes early <strong>steals</strong> half the slowest one's work, split so both finish together.</span></li>
+      <li><span class="when">Last seconds</span><span class="what">If one connection is crawling, a spare one <strong>races it for the same bytes</strong>. The first to arrive wins.</span></li>
+      <li><span class="when">The end</span><span class="what">No merge step, and the checksum was computed while the bytes came in. Glutton <strong>remembers how many connections this server liked</strong> for next time.</span></li>
+    </ol>
+    <figure class="shot">
+      <img src="glutton.png" width="1440" height="900" loading="lazy" alt="Glutton downloading four Linux ISOs. The open one has 128 connections and a chunk map full of pieces being written at once.">
+      <figcaption>Every choice is logged in plain words in the Decisions tab, like "Replaced slow connection #18 (7.8 KB/s vs 29.3 KB/s median)".</figcaption>
+    </figure>
+  </div>
+</section>
+
+<section class="paper" aria-labelledby="bench">
+  <div class="wrap">
+    <h2 id="bench">13 times faster than curl</h2>
+    <p>A 400 MB file over a simulated 64 MB/s line, where each connection is capped at 4 MB/s, 15%
+      of connections land on a slow route, and every request has 40 ms of latency. Shorter is better.</p>
+    <div class="bench" role="table" aria-label="Time to download 400 MB, in seconds">
+      <div class="bar-row" role="row"><span class="label" role="rowheader">curl, 1 connection</span><span class="track" aria-hidden="true"><span class="bar" style="width:58.5%"></span></span><span class="time" role="cell">100.1 s</span></div>
+      <div class="bar-row" role="row"><span class="label" role="rowheader">wget, 1 connection</span><span class="track" aria-hidden="true"><span class="bar" style="width:58.5%"></span></span><span class="time" role="cell">100.1 s</span></div>
+      <div class="bar-row" role="row"><span class="label" role="rowheader">Fixed 8-way split</span><span class="track" aria-hidden="true"><span class="bar range" style="width:100%"><span class="min" style="width:7.7%"></span></span></span><span class="time" role="cell">13 to 171 s</span></div>
+      <div class="bar-row" role="row"><span class="label" role="rowheader">Fixed 16-way split</span><span class="track" aria-hidden="true"><span class="bar" style="width:50%"></span></span><span class="time" role="cell">85.6 s</span></div>
+      <div class="bar-row us" role="row"><span class="label" role="rowheader">Glutton, first visit</span><span class="track" aria-hidden="true"><span class="bar" style="width:4.4%"></span></span><span class="time" role="cell">7.6 s</span></div>
+      <div class="bar-row us" role="row"><span class="label" role="rowheader">Glutton, server remembered</span><span class="track" aria-hidden="true"><span class="bar" style="width:4.2%"></span></span><span class="time" role="cell">7.2 s</span></div>
+    </div>
+    <p class="note">The theoretical best is 6.3 s. A fixed split is a lottery: one piece on a slow route
+      and the whole file waits for it. Every result was checked with SHA-256, and you can rerun it
+      with <code>test/bench/</code> in the repository.</p>
+  </div>
+</section>
+
+<section class="paper" aria-labelledby="eats">
+  <div class="wrap">
+    <h2 id="eats">Everything it eats</h2>
+    <dl class="menu">
+      <div><dt>Links</dt><dd>Adaptive connections that steal work, replace slow routes and remember each server.</dd></div>
+      <div><dt>Torrents and magnets</dt><dd>A complete BitTorrent client written from scratch: trackers, DHT, peer exchange, local peers, web seeds and encryption, all at once.</dd></div>
+      <div><dt>Zip X-ray</dt><dd>Reads a remote zip's table of contents in two tiny requests, then downloads only the files you pick.</dd></div>
+      <div><dt>YouTube</dt><dd>Videos, Shorts and playlists up to 8K, or sound only as M4A or MP3. The tools it needs install themselves.</dd></div>
+      <div><dt>Link grabber</dt><dd>Paste a web page and get every downloadable file on it, grouped by type, with sizes.</dd></div>
+      <div><dt>Mirrors and checksums</dt><dd>Finds mirrors and checksums the server publishes, eats from all the mirrors, and verifies the file without being asked.</dd></div>
+      <div><dt>Every network at once</dt><dd>Wi-Fi plus Ethernet, or plus your phone. Tick them in Settings and their speeds add up.</dd></div>
+      <div><dt>Play while eating</dt><dd>Play a video while it downloads. Seek anywhere and a connection opens right there.</dd></div>
+      <div><dt>Downloads behind a login</dt><dd>Paste "Copy as cURL" from your browser's DevTools and the download keeps your cookies.</dd></div>
+      <div><dt>Browser extension</dt><dd>For Chrome, Edge, Brave and Firefox. Right-click any link and choose Download with Glutton.</dd></div>
+    </dl>
+  </div>
+</section>
+
+<section class="paper" aria-labelledby="compare">
+  <div class="wrap">
+    <h2 id="compare">How it compares</h2>
+    <div class="table-scroll">
+      <table>
+        <thead><tr><th></th><th class="us">Glutton</th><th>IDM</th><th>aria2</th><th>Surge</th></tr></thead>
+        <tbody>
+          <tr><th>Runs on</th><td class="us">Windows, Mac, Linux</td><td>Windows</td><td>Everywhere</td><td>Windows, Mac, Linux</td></tr>
+          <tr><th>Interface</th><td class="us">Its own window, plus a terminal mode</td><td>Desktop</td><td>Command line</td><td>Terminal</td></tr>
+          <tr><th>Connection count</th><td class="us">Found automatically, remembered per server</td><td>You set it</td><td>You set it</td><td>Adaptive</td></tr>
+          <tr><th>BitTorrent</th><td class="us">Yes, with magnets, DHT and web seeds</td><td>No</td><td>Yes</td><td>No</td></tr>
+          <tr><th>Files from inside remote zips</th><td class="us">Yes</td><td>No</td><td>No</td><td>No</td></tr>
+          <tr><th>YouTube</th><td class="us">Yes, any quality, playlists</td><td>Yes</td><td>No</td><td>No</td></tr>
+          <tr><th>Price</th><td class="us">Free, MIT</td><td>Paid</td><td>Free, GPL</td><td>Free, MIT</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </div>
+</section>
+
+<section class="paper" aria-labelledby="get">
+  <div class="wrap">
+    <h2 id="get">Get it</h2>
+    <div class="table-scroll">
+      <table>
+        <thead><tr><th>Your computer</th><th>Download</th><th>Then</th></tr></thead>
+        <tbody>
+          <tr><th>Windows 10 or 11</th><td><code>…-Windows-x64-Setup.exe</code> (ARM64 for ARM PCs)</td><td>Run it. It installs for you only, with no administrator prompt. There's a portable zip too.</td></tr>
+          <tr><th>Mac</th><td><code>…-macOS.dmg</code></td><td>Drag Glutton into Applications. The first time, right-click it and choose Open.</td></tr>
+          <tr><th>Ubuntu, Debian, Mint</th><td><code>glutton_…_amd64.deb</code></td><td>Open it to install.</td></tr>
+          <tr><th>Other Linux</th><td><code>…-Linux-x64.tar.gz</code></td><td>Unpack it and run <code>./glutton</code>.</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <div class="actions" style="margin-bottom:2em">
+      <a class="btn" href="https://github.com/Manuel4000/Glutton/releases/latest">Download Glutton</a>
+    </div>
+    <p>Or, with Go 1.24 or newer:</p>
+<pre><code>go install github.com/Manuel4000/Glutton/cmd/glutton@latest
+
+glutton https://example.com/big.iso             # download with a progress bar
+glutton "magnet:?xt=urn:btih:…"                 # torrents too
+glutton peek https://example.com/big.zip a.pdf  # one file out of a remote zip
+glutton serve --listen 0.0.0.0:7171             # no window, for a home server</code></pre>
+  </div>
+</section>
+
+<section class="paper" aria-labelledby="faq">
+  <div class="wrap">
+    <h2 id="faq">Questions</h2>
+    <div class="faq">
+      <details><summary>Is Glutton free?</summary><p>Yes. It's open source under the MIT license, with no paid version, no account and no ads.</p></details>
+      <details><summary>Does it collect data or phone home?</summary><p>No telemetry, no account, no update checks. It only contacts what you ask it to download and, once, the official release pages of its YouTube components. It listens only on your own computer and runs without administrator rights.</p></details>
+      <details><summary>Isn't 128 connections rude to servers?</summary><p>A little. But everything Glutton does is plain HTTP that servers already offer. When a server says stop with a 429 or 503, Glutton settles at exactly the number it was allowed and waits as long as it's told. If you'd rather be a guest than a glutton, choose the Nibble appetite.</p></details>
+      <details><summary>Can it download torrents and magnet links?</summary><p>Yes. Its BitTorrent client handles magnets, HTTP and UDP trackers, the DHT, peer exchange, local peer discovery, web seeds and encryption, and lets you pick individual files.</p></details>
+      <details><summary>Can it download YouTube videos?</summary><p>Yes: videos, Shorts and playlists up to 8K, or sound only. It installs yt-dlp, Deno and ffmpeg itself and checks each against its published checksum. Videos that need a sign-in won't download.</p></details>
+      <details><summary>Why does Windows SmartScreen warn about it?</summary><p>Until Glutton's releases are code-signed, Windows may say it protected your PC because it hasn't seen the file before. Choose More info, check that the app is Glutton, and choose Run anyway. Every release file has a SHA-256 checksum and a signed record of the GitHub build that made it.</p></details>
+      <details><summary>Is this the Glutton that works with aria2?</summary><p>No. This Glutton has its own download engine and BitTorrent client, and is unrelated to the older aria2 web interface that shares the name.</p></details>
+    </div>
+  </div>
+</section>
+</main>
+
+<footer>
+  <div class="wrap">
+    <p><a href="https://github.com/Manuel4000/Glutton">Glutton on GitHub</a>. Free and open source under the MIT license. Eat responsibly.</p>
+    <p><a href="https://github.com/Manuel4000/Glutton#how-the-greed-works">How the greed works</a>, <a href="https://github.com/Manuel4000/Glutton/blob/main/SECURITY.md">security</a>, <a href="https://github.com/Manuel4000/Glutton/blob/main/CHANGELOG.md">what's new</a>.</p>
+  </div>
+</footer>
+</body>
+</html>

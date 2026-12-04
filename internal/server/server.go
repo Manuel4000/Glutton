@@ -24,7 +24,7 @@ import (
 	"sync/atomic"
 	"time"
 
-	"glutton/internal/engine"
+	"github.com/Manuel4000/Glutton/internal/engine"
 )
 
 //go:embed ui/index.html
