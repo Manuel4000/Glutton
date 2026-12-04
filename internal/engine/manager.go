@@ -45,6 +45,7 @@ type Settings struct {
 	VideoQuality string `json:"videoQuality"` // YouTube: auto | best | 1080 | 720 | 480 | 360 | audio | mp3
 
 	Networks []string `json:"networks,omitempty"` // use these networks together (two or more); empty: the system's choice
+	Proxy    string   `json:"proxy,omitempty"`    // "" the system's, "direct", or http://, https://, socks5://host:port
 }
 
 func DefaultSettings() Settings {
@@ -117,7 +118,7 @@ func NewClient(sp *ipSpreader) *http.Client {
 		sp = &ipSpreader{}
 	}
 	tr := &http.Transport{
-		Proxy: http.ProxyFromEnvironment,
+		Proxy: sp.proxyFor,
 		DialContext: func(ctx context.Context, network, addr string) (net.Conn, error) {
 			c, err := sp.dial(ctx, dialer, network, addr)
 			if err == nil {
@@ -204,6 +205,7 @@ func NewManager(dataDir string, keepList bool) *Manager {
 	m.upLimiter = NewLimiter(m.settings.UploadLimit)
 	m.spread.on.Store(m.greed().SpreadIPs)
 	m.spread.setPaths(m.settings.Networks)
+	m.spread.setProxy(m.settings.Proxy)
 	go m.background()
 	return m
 }
@@ -233,6 +235,7 @@ func (m *Manager) UpdateSettings(s Settings) {
 	m.upLimiter.SetRate(s.UploadLimit)
 	m.spread.on.Store(GreedProfile(s.Greed).SpreadIPs)
 	m.spread.setPaths(s.Networks)
+	m.spread.setProxy(s.Proxy)
 	if !m.ephemera {
 		writeJSON(filepath.Join(m.dataDir, "settings.json"), s)
 	}

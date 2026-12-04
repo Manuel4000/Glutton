@@ -557,7 +557,7 @@ func (d *Download) probe() error {
 		}
 		d.event("net", "Eating from %d networks at once (%s) — each new connection goes to whichever is delivering more", len(ps), strings.Join(names, " + "))
 	}
-	if set.Hunt && d.mgr.greed().SpreadIPs {
+	if set.Hunt && d.mgr.greed().SpreadIPs && !d.mgr.spread.proxied() { // through a proxy, the proxy picks the route
 		go func() {
 			ctx, cancel := context.WithTimeout(d.ctx, 6*time.Second)
 			defer cancel()

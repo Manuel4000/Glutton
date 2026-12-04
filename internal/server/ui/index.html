@@ -565,6 +565,8 @@ dialog::backdrop { background: rgba(10, 11, 10, .55); }
         <h4>Browser &amp; identity</h4>
         <div class="field full"><label for="sToken">Browser extension key</label><div class="tokenbox"><input type="text" id="sToken" readonly><button type="button" class="btn" id="copyToken">Copy</button></div></div>
         <div class="field full"><label for="sUA">Browser identity (User-Agent)</label><input type="text" id="sUA" spellcheck="false"></div>
+        <div class="field full"><label for="sProxy">Proxy</label><input type="text" id="sProxy" spellcheck="false" placeholder="Your system's setting (or http://host:port, socks5://host:port, direct)"></div>
+        <p class="note full">Downloads, video pages and torrent trackers go through it; torrent peers connect directly. With a proxy, Glutton doesn't hunt for server addresses: the proxy picks the route. Use socks5h:// to let the proxy look up names too.</p>
       </div>
       <div class="set-sec">
         <h4>About Glutton</h4>
@@ -1616,7 +1618,7 @@ async function openSettings() {
   try {
     const s = await api("GET", "/api/settings");
     $("sDir").value = s.downloadDir; $("sActive").value = s.maxActive; $("sMax").value = s.maxConns || ""; $("sInit").value = s.initConns || "";
-    $("sLimit").value = rateStr(s.globalLimit); $("sUA").value = s.userAgent; $("sLearn").checked = s.learn; $("sToken").value = TOKEN;
+    $("sLimit").value = rateStr(s.globalLimit); $("sUA").value = s.userAgent; $("sProxy").value = s.proxy || ""; $("sLearn").checked = s.learn; $("sToken").value = TOKEN;
     $("sGreed").value = s.greed || "greedy"; $("sUp").value = rateStr(s.uploadLimit); $("sRatio").value = s.seedRatio || "";
     $("sQuality").value = s.videoQuality || "auto"; renderHelpers(); renderAbout(); renderNetworks();
     $("sEnc").value = s.encryption || "prefer"; $("sUPnP").checked = !!s.upnp; $("sHunt").checked = !!s.hunt; $("sDedup").checked = !!s.dedup; $("sExtract").checked = !!s.autoExtract;
@@ -1692,7 +1694,7 @@ $("setForm").addEventListener("submit", async (e) => {
     await api("PUT", "/api/settings", { downloadDir: $("sDir").value.trim(), maxActive: +$("sActive").value, maxConns: +$("sMax").value || 0, initConns: +$("sInit").value || 0, globalLimit: lim,
       userAgent: $("sUA").value, learn: $("sLearn").checked, greed: $("sGreed").value, uploadLimit: up, seedRatio: +$("sRatio").value || 0, encryption: $("sEnc").value, upnp: $("sUPnP").checked,
       hunt: $("sHunt").checked, dedup: $("sDedup").checked, autoExtract: $("sExtract").checked, videoQuality: $("sQuality").value,
-      networks: [...document.querySelectorAll(".netPick:checked")].map((c) => c.value) });
+      networks: [...document.querySelectorAll(".netPick:checked")].map((c) => c.value), proxy: $("sProxy").value.trim() });
     toast("Settings saved");
   } catch (err) { toast(err.message); }
 });

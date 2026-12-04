@@ -132,7 +132,7 @@ There are three settings, under the mascot. The default is the one you'd expect.
 | **Play while eating** | Play a video while it downloads. Seek anywhere, and a connection opens exactly there. | Range-serving player + engine priority |
 | **Already ate that** | A file whose checksum matches one you already have is reused instantly. | SHA-256 index, hard links |
 | **Copy as cURL** | Paste a request copied from your browser's DevTools, and downloads that need your login just work. | bash and cmd formats |
-| **Video sites** | YouTube, Vimeo, Twitch, SoundCloud, X and the many other sites yt-dlp reads, playlists too, up to 8K. Separate video and sound are eaten at once and joined without re-encoding. HLS-only streams (`.m3u8`) are fetched 16 segments at a time, AES-128 decrypted as they land, with stragglers raced. | yt-dlp, Deno, ffmpeg (installed for you) |
+| **Video sites** | YouTube, Vimeo, Twitch, SoundCloud, X and the many other sites yt-dlp reads, playlists too, up to 8K. Separate video and sound are eaten at once and joined without re-encoding. Streams that come in pieces (HLS `.m3u8`, or DASH) are fetched many pieces at a time, tuned like connections (8 at first, up to 64), AES-128 decrypted as they land, with stragglers raced. | yt-dlp, Deno, ffmpeg (installed for you) |
 
 ## How the greed works
 
@@ -320,7 +320,7 @@ ask it to download, and, once, the official release pages of its video component
 | Mirrors | Yes, with failover | Yes | No | Yes (Metalink) |
 | BitTorrent | Yes: magnets, DHT, PEX, LSD, web seeds, encryption | No | No | Yes |
 | Peek inside remote zips | Yes | No | No | No |
-| Video sites | Yes, via yt-dlp, any quality, playlists, HLS | No | Yes | No |
+| Video sites | Yes, via yt-dlp, any quality, playlists, HLS and DASH | No | Yes | No |
 | Price | Free, MIT | Free, MIT | Paid | Free, GPL |
 
 ## Get it
@@ -354,6 +354,9 @@ Paste a link and press Enter. That's it. The rest is for when you want more.
 - **Several at once:** Shift-click picks a range, Ctrl-click (⌘-click) adds one, right-click for
   pause, resume, copy links, remove, or delete from disk. `Delete` removes, `Shift+Delete` deletes
   the files too.
+- **Proxy:** Settings › Browser & identity › Proxy takes `http://`, `https://` or `socks5://host:port`
+  (or `direct` to ignore the system's). Downloads, video pages and torrent trackers use it;
+  torrent peers connect directly. In the terminal, `--proxy` does the same for one run.
 - **Downloads that need your login:** in your browser's DevTools, open Network, right-click the
   request, choose **Copy as cURL**, and paste it into Glutton. It keeps the cookies, referer and
   user agent, and drops the headers that would break split downloads.

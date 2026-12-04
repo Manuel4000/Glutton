@@ -57,7 +57,8 @@ type ipSpreader struct {
 	mu    sync.Mutex
 	cache map[string]*spreadEntry
 	stats map[string]map[netip.Addr]*ipStat
-	paths atomic.Pointer[[]*netPath] // networks to use together (nil: just the system's choice)
+	paths atomic.Pointer[[]*netPath]   // networks to use together (nil: just the system's choice)
+	proxy atomic.Pointer[proxySetting] // nil: the system's proxy settings
 }
 
 type spreadEntry struct {

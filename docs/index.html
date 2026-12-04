@@ -54,7 +54,8 @@
         "Downloads single files from inside remote zip archives",
         "Finds mirrors and checksums automatically (Metalink, RFC 6249, RFC 9530)",
         "Video from YouTube, Vimeo, Twitch, SoundCloud and the many other sites yt-dlp reads, up to 8K",
-        "HLS (.m3u8) streams fetched many segments at a time, AES-128 decrypted, stragglers raced",
+        "HLS and DASH streams fetched many pieces at a time (adaptive, 8 to 64), AES-128 decrypted, stragglers raced",
+        "HTTP, HTTPS and SOCKS5 proxies",
         "Browser extension for Chrome, Edge, Brave and Firefox",
         "Terminal mode and headless server mode"
       ],
@@ -364,7 +365,7 @@ footer a { color: var(--teeth); }
       <div><dt>Links</dt><dd>Adaptive connections that steal work, replace slow routes and remember each server.</dd></div>
       <div><dt>Torrents and magnets</dt><dd>A complete BitTorrent client written from scratch: trackers, DHT, peer exchange, local peers, web seeds and encryption, all at once.</dd></div>
       <div><dt>Zip X-ray</dt><dd>Reads a remote zip's table of contents in two tiny requests, then downloads only the files you pick.</dd></div>
-      <div><dt>Video sites</dt><dd>YouTube, Vimeo, Twitch, SoundCloud and many more, up to 8K. HLS streams are fetched 16 segments at a time and decrypted as they land. The tools it needs install themselves.</dd></div>
+      <div><dt>Video sites</dt><dd>YouTube, Vimeo, Twitch, SoundCloud and many more, up to 8K. Streams that come in pieces (HLS or DASH) are fetched many at once and decrypted as they land. The tools it needs install themselves.</dd></div>
       <div><dt>Link grabber</dt><dd>Paste a web page and get every downloadable file on it, grouped by type, with sizes.</dd></div>
       <div><dt>Mirrors and checksums</dt><dd>Finds mirrors and checksums the server publishes, eats from all the mirrors, and verifies the file without being asked.</dd></div>
       <div><dt>Every network at once</dt><dd>Wi-Fi plus Ethernet, or plus your phone. Tick them in Settings and their speeds add up.</dd></div>
@@ -387,7 +388,7 @@ footer a { color: var(--teeth); }
           <tr><th>Connection count</th><td class="us">Found automatically, remembered per server</td><td>You set it</td><td>You set it</td><td>Adaptive</td></tr>
           <tr><th>BitTorrent</th><td class="us">Yes, with magnets, DHT and web seeds</td><td>No</td><td>Yes</td><td>No</td></tr>
           <tr><th>Files from inside remote zips</th><td class="us">Yes</td><td>No</td><td>No</td><td>No</td></tr>
-          <tr><th>Video sites</th><td class="us">Yes, via yt-dlp, any quality, playlists, HLS</td><td>Yes</td><td>No</td><td>No</td></tr>
+          <tr><th>Video sites</th><td class="us">Yes, via yt-dlp, any quality, playlists, HLS and DASH</td><td>Yes</td><td>No</td><td>No</td></tr>
           <tr><th>Price</th><td class="us">Free, MIT</td><td>Paid</td><td>Free, GPL</td><td>Free, MIT</td></tr>
         </tbody>
       </table>

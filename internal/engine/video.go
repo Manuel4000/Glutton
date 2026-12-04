@@ -272,7 +272,7 @@ func (m *Manager) ytdlp(ctx context.Context, page string, playlist, fresh bool) 
 	if bin == "" {
 		return nil, ErrNeedsHelpers
 	}
-	args := []string{"-J", "--no-warnings", "--no-progress", "--ignore-config", "--no-check-formats"}
+	args := append([]string{"-J", "--no-warnings", "--no-progress", "--ignore-config", "--no-check-formats"}, m.spread.ytdlpProxyArgs()...)
 	if playlist {
 		args = append(args, "--flat-playlist", "--yes-playlist", "--playlist-end", "500")
 	} else {
@@ -309,7 +309,7 @@ func (m *Manager) ytdlp(ctx context.Context, page string, playlist, fresh bool) 
 	}
 	if err != nil && ctx.Err() == nil && !strings.Contains(stderr, "ERROR:") {
 		// Failed without saying why: try once more with nothing but the essentials.
-		minimal := []string{"-J", "--ignore-config"}
+		minimal := append([]string{"-J", "--ignore-config"}, m.spread.ytdlpProxyArgs()...)
 		if playlist {
 			minimal = append(minimal, "--flat-playlist")
 		} else {

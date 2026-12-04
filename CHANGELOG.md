@@ -8,11 +8,19 @@ All notable changes to Glutton. Versions follow [semantic versioning](https://se
   Twitch, X, SoundCloud, Reddit, Bandcamp and more), and for any other web page a new
   **Look for a video** button asks yt-dlp, which reads many hundreds of sites. Sound-only sites
   get the best sound, and Settings' "YouTube components" are now "Video components".
-- **HLS streams on Glutton's own engine.** Videos that only come as a playlist of segments
-  (`.m3u8`) are fetched 16 segments at a time, AES-128 decrypted as they land, with stragglers
-  raced on a second connection, then stitched and put into an MP4 without re-encoding. Pausing
-  keeps every finished segment. A bare `.m3u8` link works too. Plain files are still preferred
-  when they offer the same quality, because they split better.
+- **Streams in pieces, on Glutton's own engine.** Videos that only come as a playlist of segments
+  (HLS, `.m3u8`) or a list of fragments (DASH) are fetched many pieces at a time. How many is
+  tuned like connections: 8 at first, doubling while speed climbs, up to 64 in Gorge. Pieces are
+  AES-128 decrypted as they land, stragglers are raced on a second connection, and everything is
+  stitched and put into an MP4 without re-encoding. A "too many requests" (429/503) hands the
+  piece back, settles on what the server is serving and waits as long as it asks. Pausing keeps
+  every finished piece, labelled with a fingerprint of the playlist, so a resume never mixes two
+  versions. A bare `.m3u8` link works too. Plain files are still preferred when they offer the
+  same quality, because they split better.
+- **Proxies.** Settings › Browser & identity › Proxy takes `http://`, `https://` and `socks5://`
+  proxies (`socks5h://` lets the proxy look up names too), or `direct` to ignore the system's.
+  Downloads, video pages, component installs and torrent trackers use it; torrent peers connect
+  directly. `--proxy` does the same in the terminal, for one run.
 - Messages from a video's streams stay in the Decisions tab after the streams are joined.
 - A head-to-head benchmark against Gopeed runs on GitHub (Actions › Compare with Gopeed).
 

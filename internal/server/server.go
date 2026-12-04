@@ -486,6 +486,10 @@ func (s *Server) putSettings(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, 400, map[string]string{"error": "bad settings"})
 		return
 	}
+	if _, err := engine.ParseProxy(st.Proxy); err != nil {
+		writeJSON(w, 400, map[string]string{"error": err.Error()})
+		return
+	}
 	s.mgr.UpdateSettings(st)
 	writeJSON(w, 200, s.mgr.Settings())
 }
@@ -625,7 +629,7 @@ func (s *Server) thumb(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := context.WithTimeout(r.Context(), 15*time.Second)
 	defer cancel()
 	req, _ := http.NewRequestWithContext(ctx, http.MethodGet, u.String(), nil)
-	resp, err := http.DefaultClient.Do(req)
+	resp, err := s.mgr.HTTPClient().Do(req)
 	if err != nil {
 		http.Error(w, "couldn't fetch the image", 502)
 		return

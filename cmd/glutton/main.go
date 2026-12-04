@@ -52,6 +52,7 @@ Download options:
   -f, --quality Q          video pages: auto (default), best, 1080, 720, 480, 360, audio, mp3
                            (also makes Glutton look for a video on a page it doesn't know)
   -l, --limit RATE         speed limit, e.g. 5M or 800K
+      --proxy URL          http://host:port, socks5://host:port, or "direct" (this run only)
   -H, --header "K: V"      extra request header (repeatable)
       --curl "CMD"         paste a browser "Copy as cURL" command
       --static             classic fixed N-way split (for comparison)
@@ -280,6 +281,7 @@ func runGet(args []string) int {
 	var o engine.Options
 	var urls []string
 	jsonOut, quiet := false, false
+	proxy, useProxy := "", false
 	need := func(i *int) string {
 		if *i+1 >= len(args) {
 			fmt.Fprintf(os.Stderr, "glutton: %s needs a value\n", args[*i])
@@ -316,6 +318,8 @@ func runGet(args []string) int {
 			o.Sequential = true
 		case "-f", "--quality":
 			o.Quality = need(&i)
+		case "--proxy":
+			proxy, useProxy = need(&i), true
 		case "-l", "--limit":
 			r, err := engine.ParseRate(need(&i))
 			if err != nil {
@@ -363,6 +367,12 @@ func runGet(args []string) int {
 
 	mgr := engine.NewManager(dataDir(), false)
 	mgr.SetFolders(dirs().Components, dirs().Logs)
+	if useProxy {
+		if err := mgr.UseProxy(proxy); err != nil {
+			fmt.Fprintln(os.Stderr, "glutton:", err)
+			return 2
+		}
+	}
 	key := sha1.Sum([]byte(strings.Join(o.URLs, "\n") + "|" + o.Filename + "|" + o.Dir))
 	resumeDir := filepath.Join(dataDir(), "resume")
 	os.MkdirAll(resumeDir, 0o755)
