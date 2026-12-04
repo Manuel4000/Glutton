@@ -41,6 +41,8 @@ type Settings struct {
 	Hunt        bool    `json:"hunt"`        // look for mirrors, checksums and faster server addresses
 	AutoExtract bool    `json:"autoExtract"` // unpack archives when done
 	Dedup       bool    `json:"dedup"`       // reuse identical files already downloaded
+
+	VideoQuality string `json:"videoQuality"` // YouTube: auto | best | 1080 | 720 | 480 | 360 | audio | mp3
 }
 
 func DefaultSettings() Settings {
@@ -57,6 +59,8 @@ func DefaultSettings() Settings {
 		UPnP:        true,
 		Hunt:        true,
 		Dedup:       true,
+
+		VideoQuality: "auto",
 	}
 }
 
@@ -95,6 +99,8 @@ type Manager struct {
 	closed   chan struct{}
 	ephemera bool // no data dir: persist nothing
 	keepList bool // persist the download list (app mode)
+
+	tools toolState // yt-dlp, Deno, ffmpeg
 }
 
 // NewClient builds a transport tuned for many parallel ranged transfers.
@@ -420,6 +426,19 @@ func (m *Manager) Add(o Options) (*Download, error) {
 	case len(o.ZipEntries) > 0:
 		kind = "zip"
 		urls = urls[:1]
+	case len(urls) > 0 && IsVideoPage(urls[0]):
+		if IsPlaylistPage(urls[0]) {
+			return nil, errors.New("that's a YouTube playlist — choose Pick videos to choose which ones to download")
+		}
+		kind = "video"
+		urls = urls[:1]
+		o.Video = &VideoSpec{Page: urls[0]}
+		if o.Quality == "" {
+			o.Quality = m.Settings().VideoQuality
+		}
+		if o.Quality == "" {
+			o.Quality = "auto"
+		}
 	}
 	if kind == "http" {
 		for _, u := range urls {
@@ -600,9 +619,17 @@ func (m *Manager) Restart(id string) error {
 	}
 	d.stop(StatusPaused)
 	d.mu.Lock()
-	if d.kind == "torrent" {
+	switch d.kind {
+	case "torrent":
 		d.bt.have = nil
-	} else {
+	case "video":
+		d.removeStreamFilesLocked()
+		d.vid.kids = nil
+		if d.opts.Video != nil {
+			d.opts.Video = &VideoSpec{Page: d.opts.Video.Page}
+		}
+		d.filename, d.size = "", -1
+	default:
 		os.Remove(d.partPath())
 	}
 	d.segs, d.probed, d.mirrors, d.resolved = nil, false, nil, ""
@@ -634,6 +661,12 @@ func (m *Manager) Remove(id string, deleteFiles bool) error {
 		if d.kind == "torrent" {
 			if deleteFiles && d.dir != "" && sanitizeFilename(d.filename) == d.filename {
 				os.RemoveAll(d.finalPath())
+			}
+		} else if d.kind == "video" {
+			d.removeStreamFilesLocked()
+			os.Remove(d.finalPath() + ".joining")
+			if deleteFiles && d.status == StatusDone {
+				os.Remove(d.finalPath())
 			}
 		} else {
 			os.Remove(d.partPath())
@@ -843,6 +876,13 @@ func (d *Download) record() record {
 			r.BtInfo = d.bt.meta.Info.Raw
 		}
 	}
+	if d.kind == "video" && d.opts.Video != nil {
+		v := *d.opts.Video
+		if len(d.vid.kids) > 0 {
+			v.Streams = d.streamStatesLocked()
+		}
+		r.Opts.Video = &v
+	}
 	if r.Status == StatusRunning || r.Status == StatusProbing || r.Status == StatusVerifying || r.Status == StatusSeeding {
 		r.Status = StatusQueued
 	}
@@ -867,6 +907,9 @@ func (m *Manager) fromRecord(r record) *Download {
 	if d.kind == "torrent" {
 		d.bt.have = r.BtHave
 		d.restoreTorrentMeta(r.BtInfo)
+	}
+	if d.kind == "video" {
+		d.restoreKidsLocked()
 	}
 	for _, s := range r.Segs {
 		d.segs = append(d.segs, &segment{start: s[0], pos: s[0], end: s[1]})
@@ -1036,6 +1079,8 @@ type View struct {
 	Archive    bool         `json:"archive"`
 	Extracted  string       `json:"extracted,omitempty"`
 	SumSource  string       `json:"sumSource,omitempty"`
+	Video      *VideoView   `json:"video,omitempty"`
+	Streams    []StreamView `json:"streams,omitempty"`
 }
 
 func (d *Download) View(detail bool) View {
@@ -1065,6 +1110,10 @@ func (d *Download) View(detail bool) View {
 				break
 			}
 		}
+	}
+	if d.kind == "video" {
+		d.videoViewLocked(&v, detail)
+		return v
 	}
 	if d.kind == "torrent" {
 		v.Torrent = d.torrentViewLocked(detail)
@@ -1182,7 +1231,15 @@ func (d *Download) httpCellsLocked() (string, string) {
 	if d.size <= 0 {
 		return "", ""
 	}
-	nc := int(min(max(d.size/(256<<10), 64), 1024))
+	cells, act := d.httpCellsN(int(min(max(d.size/(256<<10), 64), 1024)))
+	return base64.StdEncoding.EncodeToString(cells), base64.StdEncoding.EncodeToString(act)
+}
+
+// httpCellsN renders the piece map into nc cells (caller holds d.mu).
+func (d *Download) httpCellsN(nc int) ([]byte, []byte) {
+	if d.size <= 0 {
+		return make([]byte, nc), make([]byte, nc)
+	}
 	cell := float64(d.size) / float64(nc)
 	pending := make([]float64, nc)
 	act := make([]byte, nc)
@@ -1214,19 +1271,20 @@ func (d *Download) httpCellsLocked() (string, string) {
 	for i := range cells {
 		cells[i] = byte(math.Round((1 - min(pending[i], 1)) * 10))
 	}
-	return base64.StdEncoding.EncodeToString(cells), base64.StdEncoding.EncodeToString(act)
+	return cells, act
 }
 
 type Stats struct {
-	Up      float64   `json:"up"`
-	Seeding int       `json:"seeding"`
-	Greed   string    `json:"greed"`
-	BT      any       `json:"bt,omitempty"`
-	Speed   float64   `json:"speed"`
-	Active  int       `json:"active"`
-	Queued  int       `json:"queued"`
-	History []float64 `json:"history"`
-	Limit   int64     `json:"limit"`
+	Up      float64      `json:"up"`
+	Seeding int          `json:"seeding"`
+	Greed   string       `json:"greed"`
+	BT      any          `json:"bt,omitempty"`
+	Speed   float64      `json:"speed"`
+	Active  int          `json:"active"`
+	Queued  int          `json:"queued"`
+	History []float64    `json:"history"`
+	Limit   int64        `json:"limit"`
+	Tools   []ToolStatus `json:"tools"`
 }
 
 func (m *Manager) Views(detail bool) ([]View, Stats) {
@@ -1251,6 +1309,7 @@ func (m *Manager) Views(detail bool) ([]View, Stats) {
 	m.histMu.Unlock()
 	st.Limit = m.limiter.Rate()
 	st.Greed = m.Settings().Greed
+	st.Tools = m.Tools()
 	if b := m.BTStatus(); b != nil {
 		st.BT = b
 	}

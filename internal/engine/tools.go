@@ -1,0 +1,457 @@
+package engine
+
+// Helper programs Glutton can use but does not bundle:
+//
+//   yt-dlp  reads video pages such as YouTube and says where the actual streams are
+//   deno    the JavaScript runtime yt-dlp needs to read YouTube (since late 2025)
+//   ffmpeg  joins a video stream and an audio stream into one file, without re-encoding
+//
+// Each is used from the system if installed, or fetched once into Glutton's own folder
+// from the project's official GitHub releases and checked against the published checksums.
+
+import (
+	"archive/zip"
+	"bufio"
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"runtime"
+	"strings"
+	"sync"
+	"time"
+)
+
+// ToolStatus is what the interface shows about one helper.
+type ToolStatus struct {
+	Name     string  `json:"name"`
+	Purpose  string  `json:"purpose"`
+	Path     string  `json:"path,omitempty"`
+	From     string  `json:"from,omitempty"` // system | glutton
+	Fetching bool    `json:"fetching,omitempty"`
+	Progress float64 `json:"progress,omitempty"` // 0–1 while fetching
+	Size     int64   `json:"size,omitempty"`     // download size while fetching
+	Error    string  `json:"error,omitempty"`
+	CanFetch bool    `json:"canFetch"`
+	Hint     string  `json:"hint,omitempty"` // how to install it when Glutton can't
+}
+
+var toolNames = []string{"yt-dlp", "deno", "ffmpeg"}
+
+var toolPurpose = map[string]string{
+	"yt-dlp": "Reads YouTube pages and finds the video and audio streams",
+	"deno":   "The JavaScript runtime yt-dlp needs for YouTube",
+	"ffmpeg": "Joins video and audio into one file (needed above 360p on YouTube)",
+}
+
+// toolBase is where each helper's releases live. Tests point these at a local server.
+var toolBase = map[string]string{
+	"yt-dlp": "https://github.com/yt-dlp/yt-dlp/releases/latest/download/",
+	"deno":   "https://github.com/denoland/deno/releases/latest/download/",
+	"ffmpeg": "https://github.com/yt-dlp/FFmpeg-Builds/releases/download/latest/",
+}
+
+type toolAsset struct {
+	file  string // release file name
+	sums  string // checksum file in the same release ("" = none published)
+	inner string // for zips: the path suffix of the program inside
+}
+
+func exe(name string) string {
+	if runtime.GOOS == "windows" {
+		return name + ".exe"
+	}
+	return name
+}
+
+// toolAssetFor picks the release file for this computer.
+func toolAssetFor(name, goos, goarch string) (toolAsset, bool) {
+	switch name {
+	case "yt-dlp":
+		switch {
+		case goos == "windows":
+			return toolAsset{file: "yt-dlp.exe", sums: "SHA2-256SUMS"}, true // x64; runs emulated on ARM
+		case goos == "darwin":
+			return toolAsset{file: "yt-dlp_macos", sums: "SHA2-256SUMS"}, true // universal
+		case goos == "linux" && goarch == "amd64":
+			return toolAsset{file: "yt-dlp_linux", sums: "SHA2-256SUMS"}, true
+		case goos == "linux" && goarch == "arm64":
+			return toolAsset{file: "yt-dlp_linux_aarch64", sums: "SHA2-256SUMS"}, true
+		}
+	case "deno":
+		triple := ""
+		switch {
+		case goos == "windows":
+			triple = "x86_64-pc-windows-msvc"
+		case goos == "darwin" && goarch == "arm64":
+			triple = "aarch64-apple-darwin"
+		case goos == "darwin":
+			triple = "x86_64-apple-darwin"
+		case goos == "linux" && goarch == "amd64":
+			triple = "x86_64-unknown-linux-gnu"
+		case goos == "linux" && goarch == "arm64":
+			triple = "aarch64-unknown-linux-gnu"
+		}
+		if triple != "" {
+			f := "deno-" + triple + ".zip"
+			inner := "deno"
+			if goos == "windows" {
+				inner = "deno.exe"
+			}
+			return toolAsset{file: f, sums: f + ".sha256sum", inner: inner}, true
+		}
+	case "ffmpeg":
+		// Only Windows has a ready-made zip; Mac and Linux install it with their package manager.
+		if goos == "windows" {
+			f := "ffmpeg-master-latest-win64-gpl.zip"
+			if goarch == "arm64" {
+				f = "ffmpeg-master-latest-winarm64-gpl.zip"
+			}
+			return toolAsset{file: f, sums: "checksums.sha256", inner: "/bin/ffmpeg.exe"}, true
+		}
+	}
+	return toolAsset{}, false
+}
+
+func toolHint(name string) string {
+	switch name {
+	case "ffmpeg":
+		switch runtime.GOOS {
+		case "darwin":
+			return "Install it with Homebrew: brew install ffmpeg"
+		case "linux":
+			return "Install it with your package manager, for example: sudo apt install ffmpeg"
+		}
+	case "deno":
+		return "Install it from deno.com, or install Node.js 22 or newer"
+	}
+	return ""
+}
+
+type toolState struct {
+	mu       sync.Mutex
+	fetching map[string]*ToolStatus
+	cache    map[string]string
+	cachedAt time.Time
+	updated  time.Time // last yt-dlp self-update attempt
+	info     map[string]infoCacheEntry
+}
+
+func (m *Manager) toolsDir() string { return filepath.Join(m.dataDir, "tools") }
+
+// toolPath finds a helper: Glutton's own copy first (it can keep it up to date), then the system's.
+func (m *Manager) toolPath(name string) string {
+	p, _ := m.toolLocate(name)
+	return p
+}
+
+func (m *Manager) toolLocate(name string) (string, string) {
+	m.tools.mu.Lock()
+	if m.tools.cache == nil || time.Since(m.tools.cachedAt) >= 5*time.Second {
+		m.tools.cache, m.tools.cachedAt = map[string]string{}, time.Now()
+	}
+	p, ok := m.tools.cache[name]
+	m.tools.mu.Unlock()
+	if ok {
+		return splitFrom(p)
+	}
+	path, from := "", ""
+	if p := filepath.Join(m.toolsDir(), exe(name)); m.dataDir != "" && fileExists(p) {
+		path, from = p, "glutton"
+	} else if p, err := exec.LookPath(name); err == nil {
+		if abs, err := filepath.Abs(p); err == nil {
+			p = abs
+		}
+		path, from = p, "system"
+	}
+	m.tools.mu.Lock()
+	m.tools.cache[name] = from + "|" + path
+	m.tools.mu.Unlock()
+	return path, from
+}
+
+func splitFrom(s string) (string, string) {
+	from, path, _ := strings.Cut(s, "|")
+	return path, from
+}
+
+func fileExists(p string) bool {
+	fi, err := os.Stat(p)
+	return err == nil && !fi.IsDir()
+}
+
+func (m *Manager) forgetToolCache() {
+	m.tools.mu.Lock()
+	m.tools.cache = nil
+	m.tools.mu.Unlock()
+}
+
+// Tools reports every helper: where it is, or how to get it.
+func (m *Manager) Tools() []ToolStatus {
+	var out []ToolStatus
+	for _, n := range toolNames {
+		m.tools.mu.Lock()
+		f := m.tools.fetching[n]
+		var cp *ToolStatus
+		if f != nil {
+			c := *f
+			cp = &c
+		}
+		m.tools.mu.Unlock()
+		if cp != nil && cp.Fetching {
+			out = append(out, *cp)
+			continue
+		}
+		path, from := m.toolLocate(n)
+		_, can := toolAssetFor(n, runtime.GOOS, runtime.GOARCH)
+		st := ToolStatus{Name: n, Purpose: toolPurpose[n], Path: path, From: from, CanFetch: can, Hint: toolHint(n)}
+		if n == "deno" && path == "" {
+			if node, ok := m.nodeRuntime(); ok {
+				st.Path, st.From = node, "system (Node.js)"
+			}
+		}
+		if cp != nil {
+			st.Error = cp.Error
+		}
+		out = append(out, st)
+	}
+	return out
+}
+
+// nodeRuntime finds Node.js 22+, which yt-dlp can use instead of Deno.
+func (m *Manager) nodeRuntime() (string, bool) {
+	p, err := exec.LookPath("node")
+	if err != nil {
+		return "", false
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+	out, err := exec.CommandContext(ctx, p, "--version").Output()
+	if err != nil {
+		return "", false
+	}
+	var major int
+	fmt.Sscanf(strings.TrimPrefix(strings.TrimSpace(string(out)), "v"), "%d", &major)
+	return p, major >= 22
+}
+
+// MissingTools lists the helpers needed for video pages that aren't available.
+func (m *Manager) MissingTools() []string {
+	var miss []string
+	for _, t := range m.Tools() {
+		if t.Path == "" {
+			miss = append(miss, t.Name)
+		}
+	}
+	return miss
+}
+
+// FetchTools downloads the named helpers (all missing ones when names is empty) in the background.
+func (m *Manager) FetchTools(names []string) error {
+	if len(names) == 0 {
+		names = m.MissingTools()
+	}
+	var todo []string
+	for _, n := range names {
+		if _, ok := toolAssetFor(n, runtime.GOOS, runtime.GOARCH); !ok {
+			continue
+		}
+		m.tools.mu.Lock()
+		if m.tools.fetching == nil {
+			m.tools.fetching = map[string]*ToolStatus{}
+		}
+		if f := m.tools.fetching[n]; f != nil && f.Fetching {
+			m.tools.mu.Unlock()
+			continue
+		}
+		m.tools.fetching[n] = &ToolStatus{Name: n, Purpose: toolPurpose[n], Fetching: true, CanFetch: true}
+		m.tools.mu.Unlock()
+		todo = append(todo, n)
+	}
+	if len(todo) == 0 {
+		return errors.New("nothing Glutton can fetch for this computer")
+	}
+	for _, n := range todo {
+		go func(n string) {
+			err := m.fetchTool(n)
+			m.tools.mu.Lock()
+			st := m.tools.fetching[n]
+			st.Fetching = false
+			if err != nil {
+				st.Error = err.Error()
+			} else {
+				st.Error = ""
+			}
+			m.tools.mu.Unlock()
+			m.forgetToolCache()
+			m.markDirty()
+		}(n)
+	}
+	return nil
+}
+
+type progressWriter struct {
+	n    int64
+	size int64
+	on   func(float64)
+}
+
+func (p *progressWriter) Write(b []byte) (int, error) {
+	p.n += int64(len(b))
+	if p.size > 0 {
+		p.on(float64(p.n) / float64(p.size))
+	}
+	return len(b), nil
+}
+
+func (m *Manager) fetchTool(name string) error {
+	a, ok := toolAssetFor(name, runtime.GOOS, runtime.GOARCH)
+	if !ok {
+		return errors.New("no ready-made download for this computer")
+	}
+	base := toolBase[name]
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Minute)
+	defer cancel()
+
+	// The published checksum, when there is one.
+	want := ""
+	if a.sums != "" {
+		b, err := httpGetSmall(ctx, m.client, base+a.sums, 1<<20)
+		if err == nil {
+			want = findSum(string(b), a.file)
+			if want == "" {
+				return fmt.Errorf("%s isn't listed in the release's checksum file", a.file)
+			}
+		} else if !errors.Is(err, errNotFound) {
+			return fmt.Errorf("couldn't read the checksum file: %w", err)
+		}
+	}
+	dir := m.toolsDir()
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return err
+	}
+	tmp, err := os.CreateTemp(dir, name+"-*.download")
+	if err != nil {
+		return err
+	}
+	defer os.Remove(tmp.Name())
+	defer tmp.Close()
+	req, _ := http.NewRequestWithContext(ctx, http.MethodGet, base+a.file, nil)
+	req.Header.Set("User-Agent", "Glutton")
+	resp, err := m.client.Do(req)
+	if err != nil {
+		return fmt.Errorf("couldn't download %s: %s", a.file, cleanNetErr(err))
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return fmt.Errorf("couldn't download %s: %s", a.file, friendlyStatus(resp.StatusCode))
+	}
+	h := sha256.New()
+	pw := &progressWriter{size: resp.ContentLength, on: func(f float64) {
+		m.tools.mu.Lock()
+		if st := m.tools.fetching[name]; st != nil {
+			st.Progress, st.Size = f, resp.ContentLength
+		}
+		m.tools.mu.Unlock()
+	}}
+	if _, err := io.Copy(io.MultiWriter(tmp, h, pw), resp.Body); err != nil {
+		return fmt.Errorf("download of %s broke off: %s", a.file, cleanNetErr(err))
+	}
+	if want != "" && hex.EncodeToString(h.Sum(nil)) != want {
+		return fmt.Errorf("%s doesn't match its published checksum — not installed", a.file)
+	}
+	dest := filepath.Join(dir, exe(name))
+	staged := dest + ".new"
+	if a.inner != "" {
+		if err := unzipOne(tmp.Name(), a.inner, staged); err != nil {
+			return err
+		}
+	} else {
+		tmp.Close()
+		if err := copyFile(tmp.Name(), staged); err != nil {
+			return err
+		}
+	}
+	if err := os.Chmod(staged, 0o755); err != nil {
+		return err
+	}
+	os.Remove(dest)
+	return os.Rename(staged, dest)
+}
+
+var errNotFound = errors.New("not found")
+
+func httpGetSmall(ctx context.Context, c *http.Client, u string, limit int64) ([]byte, error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, u, nil)
+	if err != nil {
+		return nil, err
+	}
+	req.Header.Set("User-Agent", "Glutton")
+	resp, err := c.Do(req)
+	if err != nil {
+		return nil, errors.New(cleanNetErr(err))
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode == http.StatusNotFound {
+		return nil, errNotFound
+	}
+	if resp.StatusCode != http.StatusOK {
+		return nil, errors.New(friendlyStatus(resp.StatusCode))
+	}
+	return io.ReadAll(io.LimitReader(resp.Body, limit))
+}
+
+// findSum reads a "<hex>  <file>" checksum list (or a bare hash) and returns file's hash.
+func findSum(text, file string) string {
+	sc := bufio.NewScanner(strings.NewReader(text))
+	var only []string
+	for sc.Scan() {
+		f := strings.Fields(sc.Text())
+		if len(f) == 0 {
+			continue
+		}
+		only = f
+		if len(f) >= 2 && strings.TrimPrefix(f[len(f)-1], "*") == file && len(f[0]) == 64 {
+			return strings.ToLower(f[0])
+		}
+	}
+	if len(only) == 1 && len(only[0]) == 64 { // a file that holds just the hash
+		return strings.ToLower(only[0])
+	}
+	return ""
+}
+
+// unzipOne extracts the one entry whose path ends with suffix.
+func unzipOne(zipPath, suffix, dest string) error {
+	zr, err := zip.OpenReader(zipPath)
+	if err != nil {
+		return errors.New("the downloaded archive couldn't be opened")
+	}
+	defer zr.Close()
+	for _, f := range zr.File {
+		n := "/" + strings.TrimPrefix(f.Name, "/")
+		if strings.HasSuffix(n, "/"+strings.TrimPrefix(suffix, "/")) {
+			r, err := f.Open()
+			if err != nil {
+				return err
+			}
+			defer r.Close()
+			out, err := os.Create(dest)
+			if err != nil {
+				return err
+			}
+			if _, err := io.Copy(out, r); err != nil {
+				out.Close()
+				return err
+			}
+			return out.Close()
+		}
+	}
+	return fmt.Errorf("%s wasn't in the downloaded archive", strings.TrimPrefix(suffix, "/"))
+}

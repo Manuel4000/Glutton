@@ -1,8 +1,8 @@
 # Glutton
 
-A download manager that takes everything on offer. It handles web links, magnet links, .torrent and
-Metalink files, all in one small program with no dependencies, plus a set of tools that make
-downloading smarter rather than just harder.
+A download manager that takes everything on offer. It handles web links, YouTube links, magnet
+links, .torrent and Metalink files, all in one small program with no dependencies, plus a set of
+tools that make downloading smarter rather than just harder.
 
 - **The engine:** opens connections until your line is full and re-splits work so no slow
   connection holds up the finish. Slow connections get swapped out, and the best setup for each site
@@ -10,7 +10,8 @@ downloading smarter rather than just harder.
   seeds all at once.
 - **The interface:** the mascot's open mouth shows what's being eaten and the time left. The
   download list puts every time left in large type on the right, and clicking a download opens it:
-  a large countdown first, then the chunk map, the latest decisions and speed. The detail sits a
+  a large countdown first, then the chunk map (solid squares are eaten, hatched ones are still being
+  eaten and fill up as they go), the latest decisions and speed. The detail sits a
   tab away in **Under the hood** (connections, swarm, trackers, server addresses) and **Decisions**
   (the full log). It follows your system's light or dark mode and folds to a single column on a
   phone.
@@ -43,6 +44,7 @@ downloading smarter rather than just harder.
 | **Already have it** | If a file's checksum matches one you downloaded before, it's reused instantly (hard-linked when possible) instead of downloaded again. | SHA-256 index |
 | **Unpack** | **Extract** on finished .zip / .tar / .tar.gz / .tgz / .tar.bz2 / .gz files, or turn on automatic unpacking. Paths that try to escape the folder are blocked. | Go standard library |
 | **Torrent file picker** | Tick only the files you want from a multi-file torrent. Pieces shared with unticked files are handled correctly. | Piece-to-file mapping |
+| **YouTube** | Paste a video, short or playlist link. Glutton gets the video and sound streams with its many-connection engine, then joins them into one file without re-encoding. **Choose quality** lists every resolution with its size. | yt-dlp, ffmpeg |
 | **LAN discovery** | Finds peers on your own network in the same swarm, for LAN-speed transfers. | BEP 14 |
 
 The tools that make extra requests (mirror hunt, checksum hunt, edge hunt) can be turned off in
@@ -81,6 +83,40 @@ The extension is in the `extension` folder of this repository, and each release 
 
 Downloads now go to Glutton. If Glutton isn't running, the browser simply downloads the file itself.
 You can also right-click any link and choose **Download with Glutton**.
+
+## YouTube
+
+Paste a YouTube link and press **Download**. By default you get the best quality that plays
+everywhere: H.264 video with AAC sound in an MP4, up to 1080p. **Choose quality** offers every
+resolution YouTube has (4K and up come as WebM), sound only as M4A, or MP3. Paste a playlist and
+**Pick videos** lets you tick the ones you want. The default is in Settings › YouTube.
+
+YouTube sends HD video and its sound as two separate streams. Glutton downloads both at once,
+each across many connections in 10 MB requests (YouTube slows down bigger ones), then joins
+them. The chunk map shows the video stream first, then the sound. Pausing keeps your progress, and
+resuming asks YouTube for fresh stream addresses, because the old ones expire after a few hours.
+
+Glutton uses three free helper programs for this, and uses them from your system if they're
+installed:
+
+| Helper | What for | If it's missing |
+|---|---|---|
+| [yt-dlp](https://github.com/yt-dlp/yt-dlp) | Reads the YouTube page and finds the streams | Glutton fetches the official build for your computer |
+| [Deno](https://deno.com) | The JavaScript runtime yt-dlp needs for YouTube | Fetched the same way (Node.js 22+ also works) |
+| [ffmpeg](https://ffmpeg.org) | Joins video and sound, or converts to MP3 | Fetched on Windows. Mac: `brew install ffmpeg`. Linux: your package manager |
+
+Fetched helpers come from each project's GitHub releases, are checked against the published
+checksums, and live in Glutton's data folder under `tools`. If YouTube changes something and
+reading a page fails, Glutton updates its own copy of yt-dlp and tries once more. Without
+ffmpeg, YouTube tops out at 360p, the largest size it sends with sound included.
+
+Age-restricted, private and members-only videos need a signed-in account and won't download.
+Only download videos you have the right to keep.
+
+In a terminal: `glutton https://youtu.be/… --quality 720` (`auto`, `best`, `2160` … `360`,
+`audio`, `mp3`).
+
+![A YouTube download: video and sound streams downloading side by side](docs/youtube.png)
 
 ## Greedy mode
 

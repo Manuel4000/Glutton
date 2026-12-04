@@ -8,11 +8,13 @@ import (
 	"embed"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"html"
 	"io"
 	"net"
 	"net/http"
+	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -87,6 +89,10 @@ func New(mgr *engine.Manager, dataDir, listen string) *Server {
 	mux.HandleFunc("POST /api/downloads/{id}/files", s.auth(s.setFiles))
 	mux.HandleFunc("GET /api/zip", s.auth(s.zipList))
 	mux.HandleFunc("POST /api/grab", s.auth(s.grab))
+	mux.HandleFunc("GET /api/video", s.auth(s.videoInfo))
+	mux.HandleFunc("GET /api/tools", s.auth(func(w http.ResponseWriter, r *http.Request) { writeJSON(w, 200, s.mgr.Tools()) }))
+	mux.HandleFunc("POST /api/tools/fetch", s.auth(s.fetchTools))
+	mux.HandleFunc("GET /api/thumb", s.auth(s.thumb))
 	mux.HandleFunc("GET /stream/{id}", s.auth(s.stream))
 	mux.HandleFunc("GET /play/{id}", s.auth(s.play))
 	s.mux = mux
@@ -475,6 +481,71 @@ func (s *Server) grab(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, 200, map[string]any{"title": title, "links": links})
+}
+
+// videoInfo describes a YouTube page for the quality picker, or lists a playlist.
+func (s *Server) videoInfo(w http.ResponseWriter, r *http.Request) {
+	u := strings.TrimSpace(r.URL.Query().Get("url"))
+	if !engine.IsVideoPage(u) {
+		writeJSON(w, 400, map[string]string{"error": "that isn't a YouTube video or playlist link"})
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), 2*time.Minute)
+	defer cancel()
+	playlist := r.URL.Query().Get("playlist") == "1" || engine.IsPlaylistPage(u)
+	info, err := s.mgr.VideoPageInfo(ctx, u, playlist)
+	if err != nil {
+		code := 400
+		if errors.Is(err, engine.ErrNeedsHelpers) {
+			code = 424
+		}
+		writeJSON(w, code, map[string]string{"error": err.Error()})
+		return
+	}
+	writeJSON(w, 200, info)
+}
+
+func (s *Server) fetchTools(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		Names []string `json:"names"`
+	}
+	json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<16)).Decode(&req)
+	if err := s.mgr.FetchTools(req.Names); err != nil {
+		writeJSON(w, 400, map[string]string{"error": err.Error()})
+		return
+	}
+	writeJSON(w, 200, map[string]bool{"ok": true})
+}
+
+// thumb relays a video thumbnail from YouTube's image hosts (the page may only load images from here).
+func (s *Server) thumb(w http.ResponseWriter, r *http.Request) {
+	u, err := url.Parse(r.URL.Query().Get("u"))
+	if err != nil || u.Scheme != "https" {
+		http.Error(w, "bad image address", 400)
+		return
+	}
+	h := strings.ToLower(u.Hostname())
+	if !(h == "i.ytimg.com" || strings.HasSuffix(h, ".ytimg.com") || strings.HasSuffix(h, ".ggpht.com") || strings.HasSuffix(h, ".googleusercontent.com")) {
+		http.Error(w, "not a YouTube image", 400)
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), 15*time.Second)
+	defer cancel()
+	req, _ := http.NewRequestWithContext(ctx, http.MethodGet, u.String(), nil)
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		http.Error(w, "couldn't fetch the image", 502)
+		return
+	}
+	defer resp.Body.Close()
+	ct := resp.Header.Get("Content-Type")
+	if resp.StatusCode != 200 || !strings.HasPrefix(ct, "image/") {
+		http.Error(w, "couldn't fetch the image", 502)
+		return
+	}
+	w.Header().Set("Content-Type", ct)
+	w.Header().Set("Cache-Control", "private, max-age=86400")
+	io.Copy(w, io.LimitReader(resp.Body, 4<<20))
 }
 
 // stream serves a download while it is still downloading (seeking reprioritises it).

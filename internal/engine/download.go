@@ -62,7 +62,11 @@ type Options struct {
 	SumSource  string            `json:"sumSource,omitempty"`
 	Pieces     *PieceHashes      `json:"pieces,omitempty"` // per-piece hashes (Metalink) for self-repair
 	ZipEntries []string          `json:"zipEntries,omitempty"`
-	Files      []int             `json:"files,omitempty"` // torrent: which files to download (nil = all)
+	Files      []int             `json:"files,omitempty"`     // torrent: which files to download (nil = all)
+	Quality    string            `json:"quality,omitempty"`   // video pages: auto | best | 1080 | 720 | 480 | 360 | audio | mp3 | fmt:<id>[+<id>]
+	Video      *VideoSpec        `json:"video,omitempty"`     // video pages: what was chosen, and progress of each stream
+	ChunkSize  int64             `json:"chunkSize,omitempty"` // ask for at most this many bytes per request (YouTube throttles bigger ones)
+	NoHunt     bool              `json:"noHunt,omitempty"`    // skip mirror, checksum and edge hunting (signed one-off URLs)
 }
 
 type segment struct {
@@ -211,6 +215,8 @@ type Download struct {
 	focus       atomic.Int64 // streaming: byte offset the player wants next (-1 none)
 	dedupPath   string       // an identical file already on disk
 	extracted   string
+
+	vid videoState // video pages: the streams being downloaded
 }
 
 // tryDedup finishes instantly when an identical file (same SHA-256) is already on disk.
@@ -313,10 +319,14 @@ func (d *Download) run() {
 		return
 	}
 	d.mu.Lock()
-	isZip := d.kind == "zip"
+	kind := d.kind
 	d.mu.Unlock()
-	if isZip {
+	switch kind {
+	case "zip":
 		d.runZip()
+		return
+	case "video":
+		d.runVideo()
 		return
 	}
 	if err := d.prepare(); err != nil {
@@ -500,9 +510,12 @@ func (d *Download) prepare() error {
 
 func (d *Download) probe() error {
 	d.mu.Lock()
-	u := d.opts.URLs[0]
+	u, chunk := d.opts.URLs[0], d.opts.ChunkSize
 	d.mu.Unlock()
 	set := d.mgr.Settings()
+	if d.opts.NoHunt {
+		set.Hunt = false
+	}
 	if set.Hunt && d.mgr.greed().SpreadIPs {
 		go func() {
 			ctx, cancel := context.WithTimeout(d.ctx, 6*time.Second)
@@ -527,7 +540,11 @@ func (d *Download) probe() error {
 	}
 	d.applyHeaders(req)
 	// Open-ended range: the probe doubles as the first connection (saves a round trip).
-	req.Header.Set("Range", "bytes=0-")
+	if chunk > 0 {
+		req.Header.Set("Range", fmt.Sprintf("bytes=0-%d", chunk-1))
+	} else {
+		req.Header.Set("Range", "bytes=0-")
+	}
 	req.Header.Set("Want-Repr-Digest", "sha-512=3, sha-256=10")
 	req.Header.Set("Want-Digest", "SHA-256;q=1, SHA-512;q=0.5, MD5;q=0.1")
 	timer := time.AfterFunc(45*time.Second, cancel)
@@ -614,7 +631,7 @@ func (d *Download) probe() error {
 		d.foundSum, d.sumSrc = sum, src
 		d.eventLocked("hash", "Found a %s checksum in %s — the file will be verified automatically", strings.ToUpper(strings.SplitN(sum, ":", 2)[0]), src)
 	}
-	if len(links.mirrors) > 0 && rangeOK {
+	if len(links.mirrors) > 0 && rangeOK && !d.opts.NoHunt {
 		have := map[string]bool{}
 		for _, x := range d.opts.URLs {
 			have[x] = true
@@ -1383,13 +1400,16 @@ func (d *Download) fetch(ctx context.Context, w *worker, s *segment, m *mirror, 
 		defer first.Body.Close()
 		stop := context.AfterFunc(ctx, func() { first.Body.Close() })
 		defer stop()
-		return d.readBody(ctx, w, s, m, first, end, rangeOK, size)
+		return d.readBody(ctx, w, s, m, first, respEnd(first, end), rangeOK, size)
 	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, src, nil)
 	if err != nil {
 		return &fetchErr{msg: err.Error(), fatal: true}
 	}
 	d.applyHeaders(req)
+	if c := d.opts.ChunkSize; rangeOK && c > 0 && end != unknownEnd && end-pos > c {
+		end = pos + c // the rest of the segment comes in the next request
+	}
 	if rangeOK {
 		if end == unknownEnd {
 			req.Header.Set("Range", fmt.Sprintf("bytes=%d-", pos))
@@ -1444,10 +1464,21 @@ func (d *Download) fetch(ctx context.Context, w *worker, s *segment, m *mirror, 
 	default:
 		return &fetchErr{status: resp.StatusCode, msg: friendlyStatus(resp.StatusCode)}
 	}
-	return d.readBody(ctx, w, s, m, resp, end, rangeOK, size)
+	return d.readBody(ctx, w, s, m, resp, respEnd(resp, end), rangeOK, size)
+}
+
+// respEnd is where a response's bytes stop: the end of its Content-Range, or end.
+func respEnd(resp *http.Response, end int64) int64 {
+	if resp.StatusCode == http.StatusPartialContent {
+		if _, e, _, ok := parseContentRange(resp.Header.Get("Content-Range")); ok && e >= 0 && e+1 < end {
+			return e + 1
+		}
+	}
+	return end
 }
 
 // readBody streams a response into segment s, stopping wherever s now ends.
+// end is where this response stops, which can be before the segment's end.
 func (d *Download) readBody(ctx context.Context, w *worker, s *segment, m *mirror, resp *http.Response, end int64, rangeOK bool, size int64) error {
 	_, _ = rangeOK, size
 
@@ -1518,7 +1549,7 @@ func (d *Download) readBody(ctx context.Context, w *worker, s *segment, m *mirro
 					d.mu.Unlock()
 					return nil
 				}
-				if p, e := s.bounds(); p >= e {
+				if p, e := s.bounds(); p >= e || p >= end {
 					return nil
 				}
 				return &fetchErr{msg: "connection closed early"}

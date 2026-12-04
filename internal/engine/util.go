@@ -13,6 +13,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 )
 
 func newID() string {
@@ -161,7 +162,11 @@ func sanitizeFilename(s string) string {
 		if len(ext) > 20 {
 			ext = ""
 		}
-		out = out[:200-len(ext)] + ext
+		cut := 200 - len(ext)
+		for cut > 0 && !utf8.RuneStart(out[cut]) {
+			cut-- // never split a character
+		}
+		out = out[:cut] + ext
 	}
 	return out
 }

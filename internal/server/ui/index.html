@@ -231,6 +231,7 @@ kbd.k { font: 11.5px var(--sans); border: 1px solid var(--rule); border-bottom-w
 .chunks { display: block; width: 100%; cursor: crosshair; }
 .legend { display: flex; flex-wrap: wrap; gap: 4px 14px; margin-top: 12px; font-size: 11.5px; color: var(--on-maw-2); align-items: center; position: relative; z-index: 1; }
 .legend i { display: inline-block; width: 9px; height: 9px; border-radius: 2px; margin-right: 5px; vertical-align: -1px; }
+.legend i.eating { background: var(--maw-3) repeating-linear-gradient(135deg, var(--on-maw) 0 1px, transparent 1px 3px) !important; box-shadow: inset 0 -2px 0 var(--on-maw); }
 .legend button { margin-left: auto; border: 0; background: none; color: var(--teeth); font-size: 11.5px; text-decoration: underline; text-underline-offset: 3px; }
 .tip { position: absolute; z-index: 5; pointer-events: none; background: var(--teeth); color: var(--ink); font-size: var(--s1); padding: 6px 9px; border-radius: 6px; white-space: nowrap; transform: translate(-50%, calc(-100% - 8px)); }
 
@@ -314,6 +315,33 @@ dialog::backdrop { background: rgba(10, 11, 10, .55); }
 .pick-row .nm small { display: block; font: 12px var(--sans); color: var(--text-2); overflow: hidden; text-overflow: ellipsis; }
 .pick-row .sz, .pick-row .ct { color: var(--text-2); font-size: var(--s1); white-space: nowrap; }
 .pick-row.off { opacity: .5; cursor: default; }
+/* Quality picker */
+.q-head { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 16px; align-items: start; padding: 18px 22px 14px; }
+.q-thumb { width: 168px; aspect-ratio: 16 / 9; object-fit: cover; border-radius: 6px; border: 1.25px solid var(--text); background: var(--maw); display: block; }
+.q-head h3 { margin: 0 0 6px; font: 400 var(--s5)/1.15 var(--display); overflow-wrap: anywhere; }
+.q-head p { margin: 0; font-size: var(--s2); color: var(--text-2); }
+.q-list { padding: 0 22px 8px; max-height: min(56vh, 520px); overflow: auto; }
+.q-list h4 { margin: 14px 0 4px; font: italic 400 var(--s3)/1 var(--display); color: var(--text-2); }
+.q-row { display: grid; grid-template-columns: 18px 84px minmax(0, 1fr) auto; gap: 12px; align-items: baseline; padding: 9px 8px; margin: 0 -8px; border-radius: 8px; cursor: pointer; }
+.q-row:hover { background: color-mix(in srgb, var(--page) 60%, transparent); }
+.q-row input { accent-color: var(--ink); width: 16px; height: 16px; align-self: center; margin: 0; }
+.q-row .ql { font: 400 var(--s4)/1 var(--display); font-variant-numeric: lining-nums; }
+.q-row .qd { font-size: var(--s2); color: var(--text-2); }
+.q-row .qs { font-size: var(--s2); color: var(--text-2); font-variant-numeric: tabular-nums; }
+.q-row.off { opacity: .45; cursor: default; }
+.q-row .rec { color: var(--ok); font-weight: 600; }
+.q-wait { padding: 30px 22px 34px; font: italic 400 var(--s4)/1.3 var(--display); color: var(--text-2); }
+@media (prefers-color-scheme: dark) { .q-row input, .pick-row input { accent-color: var(--gold); } }
+/* Helpers */
+.helper { grid-column: 1 / -1; display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px 14px; align-items: center; padding: 10px 0; border-top: 1px solid var(--rule); }
+.helper:first-of-type { border-top: 0; }
+.helper b { font: 400 var(--s4)/1.1 var(--display); }
+.helper p { grid-column: 1; margin: 0; font-size: var(--s1); color: var(--text-2); }
+.helper .st { grid-column: 1; font-size: var(--s1); }
+.helper .st.ok { color: var(--ok); } .helper .st.no { color: var(--danger); }
+.helper .btn { grid-column: 2; grid-row: 1 / span 3; }
+.f-thumb { width: 150px; aspect-ratio: 16 / 9; object-fit: cover; border-radius: 6px; border: 1.25px solid var(--text); flex: none; }
+@media (max-width: 860px) { .f-thumb { width: 100%; max-width: 320px; } .q-head { grid-template-columns: minmax(0, 1fr) auto; } .q-thumb { grid-column: 1 / -1; width: 100%; } .q-row { grid-template-columns: 18px 64px minmax(0, 1fr) auto; gap: 4px 8px; } .q-row .ql { font-size: var(--s3); } .q-row .qd, .q-row .qs { font-size: var(--s1); } }
 .cat-chips { display: flex; flex-wrap: wrap; gap: 6px; }
 .cat-chips button { border: 1.25px solid var(--text); background: none; border-radius: 999px; padding: 2px 10px; font-size: var(--s1); color: var(--text); }
 .cat-chips button[aria-pressed=true] { background: var(--text); color: var(--page); }
@@ -359,6 +387,7 @@ dialog::backdrop { background: rgba(10, 11, 10, .55); }
     <symbol id="i-web" viewBox="0 0 32 32"><g fill="none" stroke="currentColor" stroke-width="1.5"><circle cx="16" cy="16" r="12"/><ellipse cx="16" cy="16" rx="5.5" ry="12"/><path d="M4.5 12h23M4.5 20h23"/></g></symbol>
     <symbol id="i-magnet" viewBox="0 0 32 32"><path d="M7 5h6v10a3 3 0 0 0 6 0V5h6v10a9 9 0 0 1-18 0z" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/><path d="M7 10h6M19 10h6" stroke="currentColor" stroke-width="1.6"/></symbol>
     <symbol id="i-zip" viewBox="0 0 32 32"><g fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"><path d="M5 9l11-5 11 5v14l-11 5-11-5z"/><path d="M5 9l11 5 11-5M16 14v14"/><path d="M10.5 6.5l11 5" stroke-dasharray="2 2"/></g></symbol>
+    <symbol id="i-video" viewBox="0 0 32 32"><rect x="3.5" y="7" width="25" height="18" rx="5" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M13.5 11.5l7 4.5-7 4.5z" fill="currentColor"/></symbol>
     <symbol id="i-play" viewBox="0 0 32 32"><path d="M10 7l15 9-15 9z" fill="currentColor"/></symbol>
     <symbol id="i-pause" viewBox="0 0 32 32"><path d="M10 7h4v18h-4zM18 7h4v18h-4z" fill="currentColor"/></symbol>
     <symbol id="i-more" viewBox="0 0 32 32"><circle cx="8" cy="16" r="2.2" fill="currentColor"/><circle cx="16" cy="16" r="2.2" fill="currentColor"/><circle cx="24" cy="16" r="2.2" fill="currentColor"/></symbol>
@@ -411,6 +440,10 @@ dialog::backdrop { background: rgba(10, 11, 10, .55); }
     </div>
     <div class="hint">
       <span id="parsed"><span class="h-desk">Press <kbd class="k">Enter</kbd> to start. Patterns like <kbd class="k">img[001-120].jpg</kbd> expand.</span><span class="h-mob">Paste anything, then Download.</span></span>
+      <button class="chip hot" id="ytHelpers" hidden>Get helpers</button>
+      <button class="chip hot" id="ytQuality" hidden>Choose quality</button>
+      <button class="chip hot" id="ytPick" hidden>Pick videos</button>
+      <button class="chip" id="ytFF" hidden>Get ffmpeg</button>
       <button class="chip hot" id="lookZip" hidden>Look inside this zip</button>
       <button class="chip hot" id="findFiles" hidden>Find files on this page</button>
       <button class="chip quiet" id="openFile" title=".torrent, .meta4 or .metalink">Open a file</button>
@@ -474,6 +507,17 @@ dialog::backdrop { background: rgba(10, 11, 10, .55); }
         <div class="full"><button type="button" class="btn" id="magnetHandler">Open magnet links with Glutton</button></div>
       </div>
       <div class="set-sec">
+        <h4>YouTube</h4>
+        <div class="field full"><label for="sQuality">Quality when you just press Download</label><select id="sQuality">
+          <option value="auto">Best that plays everywhere — MP4, up to 1080p</option>
+          <option value="best">Highest quality — up to 4K or 8K, often WebM or MKV</option>
+          <option value="1080">1080p at most</option><option value="720">720p at most</option><option value="480">480p at most</option><option value="360">360p at most</option>
+          <option value="audio">Sound only — M4A</option><option value="mp3">Sound only — MP3</option>
+        </select></div>
+        <p class="note">Glutton uses three free helper programs for YouTube. If they're already installed it uses those; otherwise it fetches them once from their official releases and checks each against its published checksum.</p>
+        <div id="helpersBox" class="full" style="display:grid;grid-template-columns:1fr"></div>
+      </div>
+      <div class="set-sec">
         <h4>Browser &amp; identity</h4>
         <div class="field full"><label for="sToken">Browser extension key</label><div class="tokenbox"><input type="text" id="sToken" readonly><button type="button" class="btn" id="copyToken">Copy</button></div></div>
         <div class="field full"><label for="sUA">Browser identity (User-Agent)</label><input type="text" id="sUA" spellcheck="false"></div>
@@ -481,6 +525,12 @@ dialog::backdrop { background: rgba(10, 11, 10, .55); }
     </div>
     <div class="dlg-foot"><button type="button" class="btn ghost" id="forget">Forget learned sites</button><button class="btn gold" value="save">Save</button></div>
   </form>
+</dialog>
+
+<dialog id="quality" aria-labelledby="qTitle" style="width:min(680px, calc(100vw - 28px))">
+  <div class="q-head"><img class="q-thumb" id="qThumb" alt="" hidden><div><h3 id="qTitle">Reading the video…</h3><p id="qMeta" class="num"></p></div><button class="btn ghost" id="qClose">Close</button></div>
+  <div class="q-list" id="qList" role="radiogroup" aria-label="Quality"></div>
+  <div class="dlg-foot"><span id="qNote" style="font-size:var(--s1);color:var(--text-2);max-width:60%"></span><button class="btn gold" id="qGo" disabled>Download</button></div>
 </dialog>
 
 <dialog id="picker" aria-labelledby="pickTitle" style="width:min(780px, calc(100vw - 28px))">
@@ -562,9 +612,49 @@ const HINT = $("parsed").innerHTML;
 const narrow = matchMedia("(max-width: 860px)");
 const setPh = () => (input.placeholder = narrow.matches ? "Feed me a link…" : "Feed me a link, a magnet, a web page or a zip…");
 narrow.addEventListener("change", setPh); setPh();
+/* YouTube */
+function ytKind(u) {
+  let x; try { x = new URL(u); } catch (e) { return ""; }
+  const h = x.hostname.toLowerCase().replace(/^www\./, ""), p = x.pathname;
+  if (h === "youtu.be") return /^\/[\w-]{11}\/?$/.test(p) ? "video" : "";
+  if (!["youtube.com", "m.youtube.com", "music.youtube.com", "youtube-nocookie.com"].includes(h)) return "";
+  if (p === "/playlist" && x.searchParams.get("list")) return "playlist";
+  if ((p === "/watch" && x.searchParams.get("v")) || /^\/(shorts|live|embed)\//.test(p)) return x.searchParams.get("list") ? "video+list" : "video";
+  return "";
+}
+const tool = (n) => (lastStats.tools || []).find((t) => t.name === n) || {};
+const helpersMissing = () => ["yt-dlp", "deno"].filter((n) => !tool(n).path);
+const helpersFetching = () => (lastStats.tools || []).filter((t) => t.fetching);
+function ytHint(kind, p) {
+  const fetching = helpersFetching(), missing = helpersMissing();
+  if (fetching.length) {
+    const pct = Math.round((fetching.reduce((a, t) => a + (t.progress || 0), 0) / fetching.length) * 100);
+    p.textContent = `Fetching ${fetching.map((t) => t.name).join(" and ")}… ${pct}%`; return;
+  }
+  const failed = (lastStats.tools || []).find((t) => t.error && !t.path);
+  if (missing.length) {
+    const can = missing.every((n) => tool(n).canFetch);
+    p.className = failed ? "bad" : "ok";
+    const mb = missing.reduce((a, n) => a + ({ "yt-dlp": 30, deno: 45 }[n] || 0), 0);
+    p.textContent = failed ? `Couldn’t get ${failed.name}: ${failed.error}` : `A YouTube ${kind === "playlist" ? "playlist" : "video"}. Glutton reads YouTube with ${missing.length > 1 ? "two free helpers" : "a free helper"}, ${missing.join(" and ")} — about ${mb} MB, fetched once.`;
+    if (can) { $("ytHelpers").hidden = false; $("ytHelpers").textContent = failed ? "Try again" : "Get helpers"; }
+    else p.textContent += " " + (tool(missing[0]).hint || "");
+    return;
+  }
+  if (kind === "playlist") { p.textContent = "A YouTube playlist — pick the videos you want"; $("ytPick").hidden = false; $("ytPick").textContent = "Pick videos"; return; }
+  p.textContent = "A YouTube video — Download takes the best quality that plays everywhere";
+  $("ytQuality").hidden = false;
+  if (kind === "video+list") { $("ytPick").hidden = false; $("ytPick").textContent = "Pick from its playlist"; }
+  if (!tool("ffmpeg").path) {
+    p.textContent += ". Without ffmpeg, YouTube stops at 360p";
+    if (tool("ffmpeg").canFetch) $("ytFF").hidden = false; else $("ytFF").hidden = true, (p.title = tool("ffmpeg").hint || "");
+  }
+}
+let toolsKey = "";
 async function preview() {
   const text = input.value.trim(), p = $("parsed");
-  p.className = ""; $("lookZip").hidden = $("findFiles").hidden = true;
+  p.className = ""; p.title = "";
+  ["lookZip", "findFiles", "ytHelpers", "ytQuality", "ytPick", "ytFF"].forEach((id) => ($(id).hidden = true));
   if (!text) { p.innerHTML = HINT; return; }
   try {
     const r = await api("POST", "/api/parse", { text });
@@ -579,6 +669,10 @@ async function preview() {
     const mags = r.links.filter((l) => l.startsWith("magnet:")).length, webs = r.links.length - mags;
     const bits = []; if (webs) bits.push(`${webs} link${webs > 1 ? "s" : ""}`); if (mags) bits.push(`${mags} magnet${mags > 1 ? "s" : ""}`);
     p.textContent = bits.join(" and ") + (r.links.length > 1 ? (/[\[{]/.test(text) ? " — expanded from your pattern" : " — each its own download") : " ready");
+    const yk = r.links.length === 1 ? ytKind(r.links[0]) : "";
+    if (yk) { p.className = "ok"; ytHint(yk, p); return; }
+    const ytn = r.links.filter(ytKind).length;
+    if (ytn) p.textContent += ` (${ytn} from YouTube)`;
     if (r.links.length === 1 && !mags) {
       let path = ""; try { path = new URL(r.links[0]).pathname.toLowerCase(); } catch (e) {}
       if (/\.zip$/.test(path)) { $("lookZip").hidden = false; p.textContent = "A zip — download all of it, or look inside and take just what you want"; }
@@ -603,6 +697,9 @@ function clearInput() { input.value = ""; autosize(); preview(); ["oName", "oMir
 async function add(textOverride) {
   const text = (typeof textOverride === "string" ? textOverride : input.value).trim();
   if (!text) { input.focus(); return; }
+  const single = /^\S+$/.test(text) ? ytKind(text) : "";
+  if (single && helpersMissing().length) { toast("YouTube needs the helpers first — one click: Get helpers"); preview(); return; }
+  if (single === "playlist") { openPlaylist(text); return; }
   try {
     const r = await api("POST", "/api/downloads", { ...optsBody(), text });
     if (typeof textOverride !== "string") clearInput();
@@ -639,6 +736,65 @@ addEventListener("drop", (e) => {
   if (t) add(t.split(/\r?\n/).filter((l) => l && !l.startsWith("#")).join("\n"));
 });
 { const q = new URLSearchParams(location.search).get("magnet"); if (q) { input.value = q; autosize(); preview(); history.replaceState(null, "", "/"); setTimeout(() => toast("Magnet link ready — press Download"), 300); } }
+
+async function getHelpers(names) {
+  try { await api("POST", "/api/tools/fetch", { names: names || [] }); toast("Fetching the helpers — this happens once"); } catch (e) { toast(e.message); }
+}
+$("ytHelpers").addEventListener("click", () => getHelpers());
+$("ytFF").addEventListener("click", () => getHelpers(["ffmpeg"]));
+const thumbURL = (u) => u ? `/api/thumb?u=${encodeURIComponent(u)}&token=${encodeURIComponent(TOKEN)}` : "";
+const clock = (s) => { s = Math.round(s || 0); const h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60), x = s % 60; return h ? `${h}:${String(m).padStart(2, "0")}:${String(x).padStart(2, "0")}` : `${m}:${String(x).padStart(2, "0")}`; };
+let qURL = "";
+async function openQuality(url) {
+  qURL = url; const dlg = $("quality");
+  $("qTitle").textContent = "Reading the video…"; $("qMeta").textContent = ""; $("qThumb").hidden = true; $("qNote").textContent = ""; $("qGo").disabled = true;
+  $("qList").replaceChildren(el("p", "q-wait", "Asking YouTube which qualities it has. This takes a few seconds."));
+  dlg.showModal();
+  try {
+    const v = await api("GET", "/api/video?url=" + encodeURIComponent(url));
+    if (qURL !== url) return;
+    $("qTitle").textContent = v.title || "YouTube video";
+    $("qMeta").textContent = [v.uploader, v.duration ? clock(v.duration) : ""].filter(Boolean).join(" · ");
+    if (v.thumb) { const im = $("qThumb"); im.onload = () => (im.hidden = qURL !== url); im.src = thumbURL(v.thumb); }
+    const list = $("qList"); list.replaceChildren();
+    let group = "";
+    for (const c of v.choices || []) {
+      if (c.group !== group) { group = c.group; list.append(el("h4", "", group === "audio" ? "Sound only" : "Video with sound")); }
+      const row = el("label", "q-row" + (c.needsFFmpeg ? " off" : "") + (c.key === v.default ? " rec" : "")), rb = el("input");
+      rb.type = "radio"; rb.name = "q"; rb.value = c.key; rb.disabled = !!c.needsFFmpeg; rb.checked = c.key === v.default;
+      rb.onchange = () => ($("qGo").disabled = false);
+      const qd = el("span", "qd", c.needsFFmpeg ? `${c.detail} — needs ffmpeg` : c.detail);
+      if (c.key === v.default) qd.append(" · ", el("span", "rec", "plays everywhere"));
+      row.append(rb, el("span", "ql", c.label), qd, el("span", "qs", c.size > 0 ? "≈ " + bytes(c.size) : ""));
+      list.append(row);
+    }
+    $("qGo").disabled = !list.querySelector("input:checked");
+    if (!v.ffmpeg) $("qNote").textContent = tool("ffmpeg").canFetch ? "Higher qualities need ffmpeg to join video and sound — get it in Settings › YouTube." : `Higher qualities need ffmpeg. ${tool("ffmpeg").hint || ""}`;
+  } catch (e) {
+    $("qTitle").textContent = "Couldn’t read this video";
+    $("qList").replaceChildren(el("p", "q-wait", e.message));
+  }
+}
+$("ytQuality").addEventListener("click", () => openQuality(input.value.trim()));
+$("qClose").addEventListener("click", () => { qURL = ""; $("quality").close(); });
+$("qGo").addEventListener("click", async () => {
+  const pick = $("qList").querySelector("input:checked"); if (!pick) return;
+  try {
+    const r = await api("POST", "/api/downloads", { ...optsBody(), text: qURL, quality: pick.value });
+    $("quality").close(); clearInput(); toast("On the plate"); if (r.ids[0]) select(r.ids[0]);
+  } catch (e) { toast(e.message); }
+});
+async function openPlaylist(url) {
+  toast("Reading the playlist…");
+  try {
+    const v = await api("GET", "/api/video?playlist=1&url=" + encodeURIComponent(url));
+    if (!v.playlist || !v.playlist.length) { toast("That playlist looks empty"); return; }
+    openPicker(v.title || "Playlist", `${v.playlist.length} videos${v.uploader ? ` from ${v.uploader}` : ""}. Each downloads at your YouTube quality (Settings › YouTube).`,
+      v.playlist.map((e) => ({ name: e.title, sub: e.duration ? clock(e.duration) : "", cat: "", size: 0, url: e.url })),
+      async (chosen) => { const res = await api("POST", "/api/downloads", { ...optsBody(), text: chosen.map((c) => c.url).join("\n") }); toast(`${res.ids.length} videos on the plate`); clearInput(); if (res.ids[0]) select(res.ids[0]); });
+  } catch (e) { toast(e.message); }
+}
+$("ytPick").addEventListener("click", () => { const u = input.value.trim(); if (ytKind(u) === "playlist") return openPlaylist(u); const x = new URL(u); openPlaylist("https://www.youtube.com/playlist?list=" + encodeURIComponent(x.searchParams.get("list"))); });
 
 /* ===== picker: files on a page / inside a zip ===== */
 const picker = { items: [], sel: new Set(), go: null };
@@ -719,7 +875,7 @@ function renderMouth(st) {
   const rem = act.reduce((a, d) => a + Math.max(0, (d.size > 0 ? d.size - d.done : 0)), 0), spdAll = act.reduce((a, d) => a + d.speed, 0);
   const unknown = act.some((d) => d.size <= 0);
   const e = !unknown && spdAll > 1 ? eta(rem / spdAll) : null;
-  if (act.length === 1) m.append(el("p", "m-kicker", "now devouring"), el("p", "m-name", act[0].filename));
+  if (act.length === 1) m.append(el("p", "m-kicker", "now devouring"), el("p", "m-name", (act[0].video && act[0].video.title) || act[0].filename));
   else m.append(el("p", "m-kicker", `devouring ${act.length} at once`));
   m.append(el("p", "m-big num", e ? e.n : "…"));
   m.append(el("p", "m-sub num", e ? `${e.u} · ${spd(spdAll)}` : `${spd(spdAll)} · working out the size`));
@@ -730,10 +886,10 @@ function renderMouth(st) {
 function statusLine(d) {
   const t = d.torrent, pct = d.size > 0 ? Math.floor((d.done / d.size) * 100) : 0, out = [];
   switch (d.status) {
-    case "probing": return [["Opening the line"]];
+    case "probing": return [[d.kind === "video" ? "Asking YouTube where the streams are" : "Opening the line"]];
     case "queued": return [["Waiting its turn"], d.done > 0 ? [`${pct}% already`] : null].filter(Boolean);
     case "paused": return [["Paused"], d.size > 0 ? [`${pct}% of ${bytes(d.size)}`] : null].filter(Boolean);
-    case "verifying": return [["Checking the file"]];
+    case "verifying": return [[d.kind === "video" ? (/mp3/i.test((d.video || {}).choice || "") ? "Converting to MP3" : "Joining video and sound") : "Checking the file"]];
     case "error": return [[d.error ? firstSentence(d.error) : "Stopped", "bad"]];
     case "seeding": return [["Sharing back", "good"], [`↑ ${spd(d.upSpeed)}`], [`${bytes(d.uploaded)} given`]];
     case "completed": {
@@ -747,7 +903,7 @@ function statusLine(d) {
   if (d.kind === "torrent" && t && d.size <= 0) return [[t.phase === "fetching metadata" ? `Getting details ${Math.round(t.metaPct * 100)}%` : "Finding peers"], [`${t.peers} peers`]];
   if (t && t.phase === "checking") return [["Checking what’s on disk"]];
   out.push([d.size > 0 ? `${pct}%` : bytes(d.done)], [spd(d.speed)]);
-  if (d.kind === "torrent" && t) out.push([`${t.peers} peers`]); else if (d.kind === "http") out.push([`${d.conns} conn`]);
+  if (d.kind === "torrent" && t) out.push([`${t.peers} peers`]); else if (d.kind === "http" || d.kind === "video") out.push([`${d.conns} conn`]);
   if (d.sequential && d.playable > 0 && d.size > 0) out.push([`${bytes(d.playable)} playable`, "good"]);
   return out;
 }
@@ -759,10 +915,11 @@ function etaBox(d) {
   if (d.status === "paused") return ["quiet", "Paused", ""];
   if (d.status === "queued") return ["quiet", "Next", "in line"];
   if (d.status === "probing") return ["quiet", "…", "starting"];
+  if (d.status === "verifying") return ["quiet", "…", d.kind === "video" ? "joining" : "checking"];
   const e = eta(d.eta);
   return e ? ["", e.n, e.u.startsWith("second") ? "sec left" : "left"] : ["quiet", "…", d.size > 0 ? "measuring" : "streaming"];
 }
-const glyphFor = (d) => d.kind === "torrent" ? "i-magnet" : d.kind === "zip" ? "i-zip" : "i-web";
+const glyphFor = (d) => d.kind === "torrent" ? "i-magnet" : d.kind === "zip" ? "i-zip" : d.kind === "video" ? "i-video" : "i-web";
 // What's happening goes on top: running (in queue order), then failures, then finished (newest first).
 function ordered() {
   const rank = (d) => (isActive(d) || d.status === "paused" ? 0 : d.status === "error" ? 1 : d.status === "seeding" ? 2 : 3);
@@ -787,7 +944,8 @@ function renderList() {
     if (list.children[i] !== b) list.insertBefore(b, list.children[i] || null);
     b.className = "dish " + d.status;
     b.setAttribute("aria-current", d.id === selected);
-    const nm = b.querySelector(".d-name"); if (nm.textContent !== d.filename) { nm.textContent = d.filename; b.title = d.filename; }
+    const shown = d.kind === "video" && d.video && d.video.title ? d.video.title : d.filename;
+    const nm = b.querySelector(".d-name"); if (nm.textContent !== shown) { nm.textContent = shown; b.title = d.filename; }
     const [cls, big, small] = etaBox(d), eb = b.querySelector(".d-eta");
     eb.className = "d-eta " + cls; eb.replaceChildren(el("b", "", big), el("small", "", small));
     const meta = b.querySelector(".d-meta"); meta.replaceChildren(); for (const [t, c] of statusLine(d)) meta.append(el("span", c || "", t));
@@ -814,7 +972,10 @@ function actionsFor(d) {
     case "downloading": case "probing": case "queued": case "verifying": primary.push(["Pause", "pause", "", "i-pause"]); break;
     case "seeding": primary.push(["Stop sharing", "pause", "", ""]); break;
     case "paused": primary.push(["Resume", "resume", "gold", "i-play"]); break;
-    case "error": primary.push(/changed on the server|checksum/.test(d.error || "") ? ["Start over", "restart", "gold", ""] : ["Try again", "retry", "gold", ""]); break;
+    case "error":
+      if (d.kind === "video" && /yt-dlp helper/.test(d.error || "") && helpersMissing().length) primary.push(["Get helpers", "helpers", "rat", ""]);
+      if (d.kind === "video" && /needs ffmpeg/.test(d.error || "") && !tool("ffmpeg").path && tool("ffmpeg").canFetch) primary.push(["Get ffmpeg", "ffmpeg", "rat", ""]);
+      primary.push(/changed on the server|checksum|no longer offered/.test(d.error || "") ? ["Start over", "restart", "gold", ""] : ["Try again", "retry", "gold", ""]); break;
     case "completed": primary.push(["Open", "open", "gold", ""]); if (d.archive && !d.extracted) primary.push(["Extract", "extract", "", ""]); break;
   }
   const more = [["Show in folder", "reveal"], ["Copy link", "copy"], null, ["Remove from list", "remove"]];
@@ -823,6 +984,8 @@ function actionsFor(d) {
 }
 async function act(d, a) {
   if (a === "play") { window.open(`/play/${d.id}?token=${encodeURIComponent(TOKEN)}`, "_blank"); return; }
+  if (a === "helpers") { getHelpers(); return; }
+  if (a === "ffmpeg") { getHelpers(["ffmpeg"]); return; }
   if (a === "copy") { try { await navigator.clipboard.writeText(d.url); toast("Link copied"); } catch (e) { toast(d.url); } return; }
   if (a === "remove" || a === "delete") {
     if (a === "delete" && !confirm(`Delete “${d.filename}” from your disk? This can’t be undone.`)) return;
@@ -840,10 +1003,11 @@ function welcome() {
   const menu = el("div", "menu-card");
   const courses = [
     ["I", "A link", "Splits it across up to 128 connections and keeps the fastest ones.", "https://…/file.iso"],
-    ["II", "A magnet or .torrent", "Trackers, the DHT, peer exchange and your local network, all at once.", "magnet:?xt=urn:btih:…"],
-    ["III", "A web page", "Lists every file it links to so you can take some, or all, of one kind.", "https://…/downloads/"],
-    ["IV", "A .zip link", "Looks inside and fetches only the files you pick.", "https://…/archive.zip"],
-    ["V", "A pattern", "Expands into every link it describes.", "photo[001-250].jpg"],
+    ["II", "A YouTube link", "Picks the best quality that plays everywhere, or let you choose. Playlists too.", "youtu.be/…"],
+    ["III", "A magnet or .torrent", "Trackers, the DHT, peer exchange and your local network, all at once.", "magnet:?xt=urn:btih:…"],
+    ["IV", "A web page", "Lists every file it links to so you can take some, or all, of one kind.", "https://…/downloads/"],
+    ["V", "A .zip link", "Looks inside and fetches only the files you pick.", "https://…/archive.zip"],
+    ["VI", "A pattern", "Expands into every link it describes.", "photo[001-250].jpg"],
   ];
   for (const [n, t, p, ex] of courses) {
     const c = el("div", "course"); const mid = el("div"); mid.append(el("b", "", t), el("p", "", p));
@@ -897,8 +1061,11 @@ function renderFocus() {
   if (!room || room.id !== d.id) buildRoom(d);
   // header
   let host = ""; try { host = new URL(d.url).host; } catch (e) {}
-  room.title.querySelector(".f-kind").textContent = d.kind === "torrent" ? "Torrent" + (d.torrent && d.torrent.peers ? ` · ${d.torrent.peers} peers` : "") : d.kind === "zip" ? `Picked from a zip on ${host}` : `From ${host}`;
-  const nm = room.title.querySelector(".f-name"); if (nm.textContent !== d.filename) nm.textContent = d.filename;
+  const vv = d.video || {};
+  room.title.querySelector(".f-kind").textContent = d.kind === "torrent" ? "Torrent" + (d.torrent && d.torrent.peers ? ` · ${d.torrent.peers} peers` : "") : d.kind === "zip" ? `Picked from a zip on ${host}` : d.kind === "video" ? ["YouTube", vv.uploader, vv.duration ? clock(vv.duration) : ""].filter(Boolean).join(" · ") : `From ${host}`;
+  if (d.kind === "video" && vv.thumb && !room.thumb) { const im = (room.thumb = el("img", "f-thumb")); im.alt = ""; const at = room.title; im.onload = () => at.isConnected && at.before(im); im.src = thumbURL(vv.thumb); }
+  const shown = d.kind === "video" && vv.title ? vv.title : d.filename;
+  const nm = room.title.querySelector(".f-name"); if (nm.textContent !== shown) nm.textContent = shown;
   const { primary, more } = actionsFor(d), key = primary.map((p) => p[1]).join() + "|" + more.map((m) => m && m[1]).join();
   if (room.actKey !== key) {
     room.actKey = key; room.actions.replaceChildren();
@@ -920,7 +1087,8 @@ function renderFocus() {
   else if (d.status === "paused") { big = "Paused"; word = true; unit = d.size > 0 ? `${Math.floor(frac * 100)}% eaten so far` : ""; }
   else if (d.status === "queued") { big = "Next"; word = true; unit = "waiting for a free slot"; }
   else if (d.status === "error") { big = "Failed"; word = true; unit = "details below"; }
-  else { big = "Starting"; word = true; unit = d.kind === "torrent" ? "looking for peers" : "opening the line"; }
+  else if (d.status === "verifying") { big = d.kind === "video" ? "Joining" : "Checking"; word = true; unit = d.kind === "video" ? (/MP3/.test(vv.choice || "") ? "converting the sound to MP3" : "video and sound into one file, no re-encoding") : "making sure the file is right"; }
+  else { big = "Starting"; word = true; unit = d.kind === "torrent" ? "looking for peers" : d.kind === "video" ? "asking YouTube where the streams are" : "opening the line"; }
   n.textContent = big; n.classList.toggle("word", word); u.textContent = unit;
   room.facts.replaceChildren();
   const fact = (v, l) => { const x = el("div", "fact"); x.append(el("b", "", v), el("span", "", l)); room.facts.append(x); };
@@ -929,6 +1097,10 @@ function renderFocus() {
   else if (d.status === "completed" && d.elapsed > 0) fact(spd(d.size / d.elapsed), "average");
   if (d.kind === "torrent" && d.torrent) fact(String(d.torrent.peers), d.torrent.seeds ? `peers, ${d.torrent.seeds} seeds` : "peers");
   else if (d.kind === "http") fact(String(d.status === "completed" ? d.peakConns : d.conns), d.status === "completed" ? "connections at peak" : `connections, aiming for ${d.target}`);
+  else if (d.kind === "video") {
+    if (d.status !== "completed") fact(String(d.conns), (d.streams || []).length > 1 ? "connections across video and sound" : "connections");
+    if (vv.choice) { const m = vv.choice.match(/^(\S+)\s+(.*)$/); fact(m ? m[1] : vv.choice, m ? m[2] : "quality"); }
+  }
   if (d.verify === "ok") fact("Verified", d.sumSource ? `against ${d.sumSource.replace(/^the /, "")}` : "checksum matches");
   room.hb.querySelector("i").style.width = `${(frac * 100).toFixed(2)}%`;
   const fk = room.hb.querySelector(".fork"); fk.style.left = `${(frac * 100).toFixed(2)}%`; fk.style.display = d.status === "downloading" ? "" : "none";
@@ -975,8 +1147,9 @@ function overview(P, d) {
   room.prevMap = room.cells;
   const cap = p.sh.querySelector("span"), t = d.torrent;
   if (d.kind === "torrent" && t && t.pieces) cap.textContent = `${t.have} of ${t.pieces} pieces · ${bytes(t.pieceLen)} each` + (room.cells.length < t.pieces ? ` · ${Math.ceil(t.pieces / room.cells.length)} per square` : "") + (t.active ? ` · ${t.active} in flight` : "");
+  else if (d.kind === "video" && room.cells.length) cap.textContent = (d.streams || []).length > 1 ? `${room.cells.length} squares · the video stream, then the sound` : `${room.cells.length} squares of ${bytes(d.size / room.cells.length)}`;
   else if (d.size > 0 && room.cells.length) cap.textContent = `${room.cells.length} squares of ${bytes(d.size / room.cells.length)}`;
-  else cap.textContent = d.kind === "torrent" ? "appear once the details arrive" : d.kind === "zip" ? "zip extractions don’t have a map" : "";
+  else cap.textContent = d.kind === "torrent" ? "appear once the details arrive" : d.kind === "zip" ? "zip extractions don’t have a map" : d.kind === "video" && d.status === "completed" ? "all eaten" : d.kind === "video" ? "appear once YouTube says where the streams are" : "";
   p.stage.hidden = d.kind === "zip";
   drawChunks(); animate();
   ledger(p.ledger, (d.events || []).slice(-6));
@@ -984,7 +1157,7 @@ function overview(P, d) {
   p.minis.replaceChildren();
   const mini = (v, l) => { const x = el("div", "mini"); x.append(el("b", "", v), el("span", "", l)); p.minis.append(x); };
   if (d.kind === "torrent" && t) { mini(String(t.unchokedUs), "peers sending"); mini(String(t.uploading), "we upload to"); mini(bytes(t.wasted), "spent on races"); }
-  else if (d.kind === "http") { mini(String(d.steals), "pieces split"); mini(String(d.evictions), "slow ones replaced"); mini({ slowstart: "Ramping", probe: "Tuning", hold: "Holding", fixed: "Fixed" }[d.phase] || "—", d.learned ? "started from memory" : "strategy"); }
+  else if (d.kind === "http" || d.kind === "video") { mini(String(d.steals), "pieces split"); mini(String(d.evictions), "slow ones replaced"); mini({ slowstart: "Ramping", probe: "Tuning", hold: "Holding", fixed: "Fixed" }[d.phase] || "—", d.learned ? "started from memory" : "strategy"); }
 }
 
 function graph(svg, hist, label, d) {
@@ -1051,6 +1224,14 @@ function hood(P, d) {
       const s3 = section(P, "Trackers", `${t.trackersOK} of ${t.trackers.length} answering`);
       s3.append(table(["Tracker", "Peers", "Seeds", "Status"], t.trackers.slice().sort((a, b) => (b.peers || 0) - (a.peers || 0)).slice(0, 20).map((x) => { let h = x.url; try { h = new URL(x.url).host; } catch (e) {} return [h, x.peers ? String(x.peers) : "—", x.seeders ? String(x.seeders) : "—", x.status]; }), [1, 2]));
     }
+  } else if (d.kind === "video") {
+    const ROLE = { video: "Video", audio: "Sound", both: "Video with sound" };
+    const s0 = section(P, "Streams", (d.streams || []).length > 1 ? "YouTube sends video and sound separately; Glutton eats both at once, then joins them" : "");
+    s0.append((d.streams || []).length ? table(["Stream", "Format", "Size", "Progress", "Speed", "Connections", "State"], d.streams.map((x) => {
+      const bar = el("span", "mbar"); const b = el("b"); b.style.width = `${x.size > 0 ? Math.round((x.done / x.size) * 100) : 0}%`; bar.append(b);
+      return [ROLE[x.role] || x.role, x.desc.replace(/\s*\([A-Z0-9]+\)$/, ""), x.size > 0 ? bytes(x.size) : "—", bar, x.speed > 0 ? spd(x.speed) : "—", String(x.conns), x.state];
+    }), [2, 4, 5]) : el("p", "explain", d.status === "completed" ? "Joined into one file." : "Waiting for YouTube to say where the streams are."));
+    if ((d.connList || []).length) section(P, "Connections", `${d.conns} open`).append(table(["Connection", "Stream", "Speed", "Left in its piece", "Open for"], d.connList.map((c) => { const nm = el("span"); nm.append(el("span", "dot" + (c.state === "retrying" ? " bad" : "")), `#${c.id}`); return [nm, ROLE[c.host] || c.host, c.state === "active" ? spd(c.speed) : c.state, c.end > 1e17 ? "—" : bytes(c.end - c.pos), dur(c.age)]; }), [2, 3, 4]));
   } else if (d.kind === "http") {
     const s1 = section(P, "Connections", d.rangeOK ? `${d.conns} open · target ${d.target} of ${d.maxConns}` : "one stream — this server can’t split files");
     s1.append((d.connList || []).length ? table(["Connection", "Speed", "Left in its piece", "Open for"], d.connList.map((c) => { const nm = el("span"); nm.append(el("span", "dot" + (c.state === "retrying" ? " bad" : "")), `#${c.id} ${c.host || ""}`); return [nm, c.state === "active" ? spd(c.speed) : c.state, c.end > 1e17 ? "—" : bytes(c.end - c.pos), dur(c.age)]; }), [1, 2, 3]) : el("p", "explain", d.status === "downloading" ? "Finishing up." : "No connections open right now."));
@@ -1059,7 +1240,8 @@ function hood(P, d) {
   }
   const s = section(P, "Details");
   const kv = el("dl", "kv"), add = (k, v) => { if (v) kv.append(el("dt", "", k), el("dd", "", v)); };
-  add("Saved in", d.path || d.dir); add(d.kind === "torrent" ? "Magnet" : "Link", d.url);
+  add("Saved in", d.path || d.dir); add(d.kind === "torrent" ? "Magnet" : d.kind === "video" ? "Page" : "Link", d.url);
+  if (d.video) { add("File", d.filename); add("Quality", d.video.choice); }
   if (t) add("Info hash", t.infoHash);
   add("Checksum", d.checksum ? `${d.checksum}${d.verify ? ` — ${d.verify === "ok" ? "verified" : d.verify}` : ""}${d.sumSource ? ` (from ${d.sumSource})` : ""}` : "");
   add("Unpacked into", d.extracted); add("Speed limit", d.rateLimit > 0 ? spd(d.rateLimit) : ""); add("Appetite", (APPETITE[d.greed] || ["—"])[0]);
@@ -1132,17 +1314,17 @@ function drawChunks() {
     let what;
     if (d.kind === "torrent" && d.torrent && d.torrent.pieces) { const P = d.torrent.pieces, lo = Math.floor((i * P) / n), hi = Math.max(lo, Math.floor(((i + 1) * P) / n) - 1); what = lo === hi ? `Piece ${lo}` : `Pieces ${lo}–${hi}`; if (avail.length && v < 10) what += avail[i] === 0 ? " · no connected peer has it" : ` · ${avail[i]} peer${avail[i] === 1 ? "" : "s"} have it`; }
     else what = `${bytes((i * d.size) / n)} – ${bytes(((i + 1) * d.size) / n)}`;
-    const st = v === 11 ? "checking" : v === 12 ? "failed a check, refetching" : v >= 10 ? "eaten" : v > 0 ? `${v * 10}% eaten` : "waiting";
-    const by = running ? (a === 2 ? ", raced on several peers" : a === 3 ? ", from a web seed" : a === 4 ? ", a connection is writing here" : a === 1 ? (d.kind === "torrent" ? ", requested" : ", claimed") : "") : "";
+    const busy = running && (a === 2 || a === 3 || a === 4 || (a === 1 && d.kind === "torrent"));
+    const st = v === 11 ? "checking" : v === 12 ? "failed a check, eating it again" : v >= 10 ? "eaten" : v > 0 ? `eating — ${v * 10}% in` : busy ? "eating" : running && a === 1 ? "next in line for a connection" : "waiting";
+    const by = running && v < 10 ? (a === 2 ? ", raced on several peers" : a === 3 ? ", from a web seed" : a === 4 ? ", a connection is writing here now" : a === 1 && d.kind === "torrent" ? ", requested from peers" : "") : "";
     tip.textContent = `${what} — ${st}${by}`; tip.style.left = Math.min(Math.max(x, 130), L.w - 130) + "px"; tip.style.top = y + "px"; tip.hidden = false;
   } else tip.hidden = true;
 }
 function renderLegend(d) {
   const lg = room.parts.lg; lg.replaceChildren();
-  const items = [["--on-maw", "Eaten"], ["--rat", d.kind === "torrent" ? "Being fetched" : "Connection writing"], ["--maw-3", "Waiting"]];
-  if (d.kind === "torrent") items.splice(2, 0, ["--gold", "Endgame race"], ["--teeth", "Web seed / checking"]);
-  for (const [v, t] of items) { const s = el("span"), i = el("i"); i.style.background = `var(${v})`; s.append(i, t); lg.append(s); }
-  const hint = el("span", "", "hatching = partly eaten"); lg.append(hint);
+  const items = [["--on-maw", "Eaten"], ["eating", "Eating — the hatching fills up as it goes"], ["--rat", d.kind === "torrent" ? "Being asked for" : "A connection is writing here"], ["--maw-3", "Waiting"]];
+  if (d.kind === "torrent") items.splice(3, 0, ["--gold", "Endgame race"], ["--teeth", "Web seed / checking"]);
+  for (const [v, t] of items) { const s = el("span"), i = el("i"); if (v === "eating") i.className = "eating"; else i.style.background = `var(${v})`; s.append(i, t); lg.append(s); }
   if (d.kind === "torrent") { const b = el("button", "", room.rarity ? "Hide rarity" : "Show rarity"); b.title = "Shade waiting pieces by how many peers have them"; b.onclick = () => { room.rarity = !room.rarity; renderLegend(d); drawChunks(); }; lg.append(b); }
 }
 let animating = false;
@@ -1190,6 +1372,8 @@ function connect() {
     latest = s.downloads || []; lastStats = s.stats || {}; detail = s.detail || null;
     for (const d of latest) { const p = prev.get(d.id); if (p && p !== "completed" && p !== "seeding" && (d.status === "completed" || d.status === "seeding")) notifyDone(d); }
     renderMouth(lastStats); renderTotals(lastStats); renderList(); renderFocus();
+    const tk = JSON.stringify((lastStats.tools || []).map((t) => [t.name, !!t.path, t.fetching, Math.round((t.progress || 0) * 50), t.error]));
+    if (tk !== toolsKey) { toolsKey = tk; if (ytKind(input.value.trim())) preview(); if ($("settings").open) renderHelpers(); }
   };
   es.onerror = () => { es.close(); $("totalSub").textContent = "Reconnecting to Glutton…"; setTimeout(connect, retry); retry = Math.min(retry * 2, 8000); };
 }
@@ -1225,11 +1409,28 @@ async function openSettings() {
     $("sDir").value = s.downloadDir; $("sActive").value = s.maxActive; $("sMax").value = s.maxConns || ""; $("sInit").value = s.initConns || "";
     $("sLimit").value = rateStr(s.globalLimit); $("sUA").value = s.userAgent; $("sLearn").checked = s.learn; $("sToken").value = TOKEN;
     $("sGreed").value = s.greed || "greedy"; $("sUp").value = rateStr(s.uploadLimit); $("sRatio").value = s.seedRatio || "";
+    $("sQuality").value = s.videoQuality || "auto"; renderHelpers();
     $("sEnc").value = s.encryption || "prefer"; $("sUPnP").checked = !!s.upnp; $("sHunt").checked = !!s.hunt; $("sDedup").checked = !!s.dedup; $("sExtract").checked = !!s.autoExtract;
     const bt = lastStats.bt;
     $("btInfo").textContent = bt ? `Listening on port ${bt.port}${bt.extIP ? ` at ${bt.extIP}` : ""}. Router: ${bt.upnp}. DHT: ${bt.dhtNodes} nodes. Local network discovery: ${bt.lsd || "off"}. Port, encryption and router changes apply after a restart.` : "The torrent engine starts with your first torrent. Encryption and router changes apply after a restart.";
     $("settings").showModal();
   } catch (e) { toast(e.message); }
+}
+function renderHelpers() {
+  const box = $("helpersBox"); if (!box) return; box.replaceChildren();
+  for (const t of lastStats.tools || []) {
+    const row = el("div", "helper"), name = el("b", "", t.name);
+    let st, cls = "ok";
+    if (t.fetching) st = `Fetching… ${Math.round((t.progress || 0) * 100)}%${t.size ? ` of ${bytes(t.size)}` : ""}`;
+    else if (t.path) st = t.from === "glutton" ? "Ready — Glutton’s own copy" : `Ready — installed on this computer${t.from.includes("Node") ? " (Node.js)" : ""}`;
+    else { st = t.error ? `Couldn’t fetch it: ${t.error}` : "Not installed"; cls = "no"; }
+    row.append(name, el("p", "", t.purpose), el("span", "st " + cls, st));
+    if (!t.path && !t.fetching) {
+      if (t.canFetch) { const b = el("button", "btn gold", t.error ? "Try again" : "Get it"); b.type = "button"; b.onclick = () => getHelpers([t.name]); row.append(b); }
+      else if (t.hint) row.append(el("p", "", t.hint));
+    }
+    box.append(row);
+  }
 }
 $("openSettings").addEventListener("click", openSettings); $("openSettings2").addEventListener("click", openSettings);
 $("setForm").addEventListener("submit", async (e) => {
@@ -1239,7 +1440,7 @@ $("setForm").addEventListener("submit", async (e) => {
   try {
     await api("PUT", "/api/settings", { downloadDir: $("sDir").value.trim(), maxActive: +$("sActive").value, maxConns: +$("sMax").value || 0, initConns: +$("sInit").value || 0, globalLimit: lim,
       userAgent: $("sUA").value, learn: $("sLearn").checked, greed: $("sGreed").value, uploadLimit: up, seedRatio: +$("sRatio").value || 0, encryption: $("sEnc").value, upnp: $("sUPnP").checked,
-      hunt: $("sHunt").checked, dedup: $("sDedup").checked, autoExtract: $("sExtract").checked });
+      hunt: $("sHunt").checked, dedup: $("sDedup").checked, autoExtract: $("sExtract").checked, videoQuality: $("sQuality").value });
     toast("Settings saved");
   } catch (err) { toast(err.message); }
 });

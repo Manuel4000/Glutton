@@ -26,12 +26,12 @@ import (
 )
 
 // version is set at release time with -ldflags "-X main.version=…".
-var version = "2.0.0"
+var version = "2.1.0"
 
 const usage = `Glutton %s — fast, adaptive downloads
 
   glutton                         open the Glutton app in your browser
-  glutton <url> [options]         download in this terminal (http, magnet, .torrent)
+  glutton <url> [options]         download in this terminal (http, magnet, .torrent, YouTube)
   glutton add <url|curl> [...]    send links to the running app
   glutton peek <zip-url> [file...]  list a remote zip, or pull just some files out of it
   glutton grab <page-url>         list every downloadable file on a web page
@@ -46,6 +46,7 @@ Download options:
   -m, --mirror URL         another source for the same file (repeatable)
       --checksum ALGO:HEX  verify when done (sha256:…, sha1:…, md5:…)
       --seq                sequential mode (play media while it downloads)
+  -f, --quality Q          YouTube: auto (default), best, 1080, 720, 480, 360, audio, mp3
   -l, --limit RATE         speed limit, e.g. 5M or 800K
   -H, --header "K: V"      extra request header (repeatable)
       --curl "CMD"         paste a browser "Copy as cURL" command
@@ -254,6 +255,8 @@ func runGet(args []string) int {
 			o.Checksum = v
 		case "--seq", "--sequential":
 			o.Sequential = true
+		case "-f", "--quality":
+			o.Quality = need(&i)
 		case "-l", "--limit":
 			r, err := engine.ParseRate(need(&i))
 			if err != nil {

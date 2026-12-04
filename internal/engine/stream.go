@@ -52,6 +52,9 @@ func (m *Manager) Stream(id string, file int) (*Stream, error) {
 	}
 	d.mu.Lock()
 	defer d.mu.Unlock()
+	if d.kind == "video" && d.status != StatusDone {
+		return nil, errors.New("a YouTube download can be played once its video and audio are joined")
+	}
 	if d.kind == "torrent" {
 		sess := d.bt.sess
 		info := d.bt.meta.Info
