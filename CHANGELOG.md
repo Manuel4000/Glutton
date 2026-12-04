@@ -2,6 +2,27 @@
 
 All notable changes to Glutton. Versions follow [semantic versioning](https://semver.org).
 
+## 2.6.0
+
+- **Every network at once.** Connected to Wi-Fi and Ethernet, or Wi-Fi and a phone? Tick both in
+  Settings › Networks and Glutton pins each connection to one of them, sending new ones to
+  whichever is delivering more. Their speeds add up. A Test button shows whether each network
+  reaches the internet. Recognised VPNs and tunnels are left out, and Settings warns when your
+  internet goes through one, so nothing goes around it by accident.
+- **Tail racing.** The last bytes of a download no longer wait for a slow or stalled connection:
+  a spare connection fetches the same bytes, and whichever finishes first wins. A connection
+  that froze at 99% for 15 seconds now costs about one.
+- **Shortest first.** When downloads share one bottleneck, the one closest to finishing gets the
+  others' bandwidth, so it lands sooner without the others landing later. Glutton runs a short
+  trial first and keeps the arrangement only if it really helps; downloads from different
+  servers keep full speed.
+- **A wider edge hunt.** Glutton now also asks Google's DNS which servers it would give people
+  in nine other regions around the world, includes IPv6 addresses when you have IPv6, times a
+  connection to every address it finds, and skips the ones that don't answer.
+- When Glutton lowers the number of connections, the extra ones now close right away instead of
+  lingering until their piece is done.
+- Fixed: in Gorge mode, connections didn't get their 4 MB receive buffer.
+
 ## 2.5.0
 
 - A Windows installer: `Glutton-…-Windows-x64-Setup.exe`. It installs for you only, with no

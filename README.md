@@ -17,9 +17,10 @@
 Most download managers ask a server for a file. Glutton asks for it up to 128 times at once,
 from every address the server answers to, keeps the fastest connections, shoots the slow ones,
 and hands their leftovers to whoever is eating fastest. It asks three different DNS services
-where the server *really* is. It races the last pieces of a torrent on four peers at once and
-cancels the losers. It reads a zip file's table of contents from across the internet so it only
-has to swallow the parts you want.
+where the server *really* is, then asks again pretending to live on the other side of the world.
+It races the last bytes of every download on two connections and cuts the loser. Got Wi-Fi and
+a phone? It eats through both. It reads a zip file's table of contents from across the internet
+so it only has to swallow the parts you want.
 
 It's the reason servers have rate limits. It respects them anyway: getting banned is slower.
 
@@ -37,12 +38,14 @@ zero dependencies, and it shows you every bite.
 | When | What Glutton is doing |
 |---|---|
 | 0 ms | Asks for the whole file and **starts writing the bytes that come back**. Other tools spend this round trip just asking how big the file is. |
-| 0 ms | Asks your DNS, Cloudflare's and Google's where the server lives. CDNs often give each of them a different answer, and every address becomes a target. |
+| 0 ms | Asks your DNS, Cloudflare's and Google's where the server lives, then asks Google again **as if it lived in nine other places around the world**. CDNs give each a different answer. Glutton times a handshake to every address, drops the dead ones, and every live one becomes a target. |
 | 0 ms | Reads the reply's headers for mirrors (RFC 6249) and a checksum (RFC 9530), and looks for a `SHA256SUMS` file sitting next to the download. |
 | ~0.3 s | 16 connections, each taking a slice of whatever has the longest time left. |
 | 1–6 s | Every few round trips it measures. While speed keeps climbing more than 6%, it **doubles**: 16, 32, 64, 128. When doubling stops paying, it adds an eighth at a time, and backs off if speed drops. |
 | any time | A connection doing less than 40% of the median, with more than 4 seconds of work left, is **closed and replaced**. Fresh connections often land on a better route. |
 | any time | A connection that finishes early **steals** half-eaten work from the slowest one, split so both finish at the same instant. |
+| any time | With two networks ticked (Wi-Fi and Ethernet, or a phone), each new connection goes over **whichever network is delivering more**. |
+| the last seconds | Nothing left worth splitting, and one connection is crawling? A spare connection **races it for the same bytes**. Whichever gets there first wins; the other is cut. |
 | the end | No merge step: every connection wrote straight into its place in a pre-allocated file. Glutton verifies the checksum, then **remembers how many connections this server liked**, so the next download starts there. |
 
 You can watch all of it happen: the chunk map shows every byte being eaten, and the
@@ -76,6 +79,14 @@ Fixed splitting is a lottery: one piece lands on a slow route and the whole file
 (171 s in one run, 13 s in the next). Glutton re-splits that piece within seconds, so it doesn't
 care which route it gets.
 
+Newer tricks, measured against the test servers in `internal/engine`:
+
+| Situation | Result |
+|---|---|
+| A connection freezes for 15 s at 99% of a 16 MB file | 2.1 s with tail racing, 10–11 s without |
+| 15 MB over two networks, one at 3 MB/s and one at 2 MB/s | 3.5 s; the faster network alone needs at least 5 s |
+| Two downloads on one 8 MB/s line, 20 MB and 40 MB | The 20 MB one lands at 4.5 s instead of 5.5 s, the 40 MB one at the same time as before (with the trial shortened to suit a short test) |
+
 It also passed, with verified checksums: a server without range support, an unknown file size, a
 server that allows only 5 connections (Glutton settled at exactly 5), connections cut at random,
 a dead mirror, a mirror serving a *different* file, Ctrl+C and resume, a restart mid-download,
@@ -97,6 +108,7 @@ There are three settings, under the mascot. The default is the one you'd expect.
 | Requests in flight per peer | 8+ | 16+ | 48+ (about 2 s of data) |
 | Peers racing each final torrent block | 2 | 2 | 4 |
 | Web-seed connections per torrent | 2 | 4 | 8 |
+| Races a straggling last piece on a spare connection | never | up to 4 MB | up to 16 MB |
 | Measured: 400 MB, 1 MB/s per connection | 51.1 s | 18.6 s | **10.6 s** |
 
 ## Everything it eats
@@ -109,7 +121,10 @@ There are three settings, under the mascot. The default is the one you'd expect.
 | **Link grabber** | Paste a web page: every downloadable file on it, grouped by type, with sizes. | Page parsing, parallel HEAD |
 | **Patterns** | `photo[001-250].jpg`, `disk-[a-f].img`, `{amd64,arm64}/setup.exe` | curl-style globs |
 | **Mirror hunter** | Servers that know other copies say so in their headers. Glutton listens, and eats from all of them. | RFC 6249, Metalink (RFC 5854) |
-| **Edge hunter** | Three DNS resolvers, every CDN edge they mention, each one timed, new connections sent to the fastest. | DNS-over-HTTPS |
+| **Edge hunter** | Three DNS resolvers, plus Google's answers for nine other regions, IPv6 too. Every edge is timed, and new connections go to the fastest. | DNS-over-HTTPS, EDNS Client Subnet |
+| **Every network at once** | Wi-Fi plus Ethernet, or plus a phone: tick them in Settings and their speeds add up. | Per-socket interface binding |
+| **Tail racing** | The last piece never waits on a stalled connection: a second one fetches the same bytes, first one wins. | Frontier-based writes |
+| **Shortest first** | Downloads sharing your line take turns at the front, nearest-to-done first, so each lands sooner. Only if a trial shows it helps. | SRPT scheduling |
 | **Automatic checksums** | Verifies the file against whatever the server published, without being asked. | RFC 9530, RFC 3230, `x-goog-hash`, `SHA256SUMS` |
 | **Self-repair** | With per-piece hashes, a corrupted chunk (say, from a bad mirror) is re-fetched alone. | Metalink piece hashes |
 | **Play while eating** | Play a video while it downloads. Seek anywhere, and a connection opens exactly there. | Range-serving player + engine priority |
@@ -151,12 +166,53 @@ accepted, honours `Retry-After`, and stays there.
 The best count for each server is saved, so the second download from a site starts where the
 first one ended up.
 
+### Racing the tail
+
+Splitting stops being worth it near the end: a piece of 100 KB isn't worth a new connection's
+setup. So the classic failure is a download stuck at 99% behind one connection on a bad route.
+When nothing is left to split and a connection is clearly slower than a fresh one would be (or
+has gone silent), Glutton opens a spare connection for **the same bytes**.
+
+Two connections writing one piece would normally corrupt it. Here each piece has a *frontier*,
+the offset before which everything is on disk, and every connection tracks its own stream
+position. A write keeps only the bytes past the frontier, so whichever connection is ahead does
+the writing, the one behind discards what it receives, and the loser is cut the moment the piece
+is complete. The cost is the loser's bytes: at most 16 MB in Gorge, 4 MB in Feast, never in Nibble.
+
+### Every network at once
+
+With two or more networks ticked in Settings, every new connection is pinned to one of them:
+`IP_BOUND_IF` on macOS, `IP_UNICAST_IF` on Windows, `SO_BINDTODEVICE` on Linux. Each network
+keeps its own speed per connection, and new connections go where the expected speed is best. The
+splitting logic already copes with connections of very different speeds, so a slow phone link
+simply ends up with smaller pieces. Glutton leaves out the VPNs and tunnels it recognises, and
+Settings warns when your internet goes through one, because pinning connections to a physical
+network would route them around the VPN.
+
+### Shortest first, but only if it helps
+
+When several downloads squeeze through one bottleneck, finishing the nearest one first lowers
+the average wait without making the last one any later. That's shortest-remaining-processing-time
+scheduling, which is provably optimal for mean completion time. Over TCP, bandwidth follows
+connection counts, so the download closest to done keeps its connections and the rest drop to
+two.
+
+But downloads from different servers usually *don't* share a bottleneck, and starving them would
+help nobody. So Glutton runs a trial: it lends the leader everyone's bandwidth, and keeps that
+arrangement only if the leader gets at least 20% faster while the total holds up. Otherwise
+everything goes back to full speed and it leaves the idea alone for two minutes. When the leader
+finishes, the next one takes its place straight away.
+
 ### Every edge of the CDN
 
 In Gorge, new connections rotate across every IP address the server's hostname resolves to, from
-your DNS plus Cloudflare's and Google's DNS-over-HTTPS. Each address keeps its own speed
-statistics, and new connections go to whichever is fastest. Per-IP limits stop mattering, and so
-does one overloaded front end.
+your DNS plus Cloudflare's and Google's DNS-over-HTTPS. Then Glutton asks Google again with an
+[EDNS Client Subnet](https://datatracker.ietf.org/doc/html/rfc7871) from cloud regions on five
+continents. Geo-DNS CDNs answer with the edges they'd hand people there, edges your own DNS would
+never mention. IPv6 addresses join in when your computer has IPv6. Every address gets a timed TCP
+handshake. Silent ones are dropped, untried ones are favoured in proportion to how quickly they
+answered, and after that each address keeps its own measured speed. Per-IP limits stop mattering,
+and so does one overloaded front end.
 
 ### Small things that add up
 
@@ -169,6 +225,9 @@ does one overloaded front end.
 - **Safe resume.** `If-Range` with the ETag or Last-Modified catches a file that changed on the
   server, instead of stitching two versions together.
 - **Stalled connections** (no bytes for 10 s in Gorge) are cut and redialled.
+- **Fewer connections means fewer, now.** When the target drops (a rollback, or lending bandwidth
+  to another download), the surplus connections close straight away, slowest first, and their
+  pieces go back in the pool.
 
 ### The BitTorrent engine
 
@@ -195,7 +254,7 @@ Not yet: uTP, and BitTorrent v2-only torrents.
 
 ### By the numbers
 
-About 14,500 lines of Go plus 1,500 lines of tests, and zero third-party packages. The interface is one HTML
+About 15,000 lines of Go plus 1,800 lines of tests, and zero third-party packages. The interface is one HTML
 file compiled into the program, and the whole thing is a single executable of about 9 MB.
 
 ## Is this allowed?
@@ -205,6 +264,14 @@ byte ranges they advertise, addresses their own DNS hands out, mirrors they list
 headers. When a server says *stop* (`429` or `503`), Glutton stops at exactly the number it was
 allowed and waits as long as it's told. If you'd rather be a guest than a glutton, choose
 **Nibble**.
+
+**Pretending to live somewhere else?** It's a question, not a disguise. EDNS Client Subnet is a
+documented DNS feature: Glutton asks "which servers would you give someone over there?", and the
+answers are the CDN's own servers, serving the same file to anyone. Your requests still come
+from your own address.
+
+**Isn't racing the tail wasteful?** A little, on purpose: at most 16 MB of a download is fetched
+twice, and only when one connection is clearly stuck. Nibble never does it.
 
 **Is it legal?** Downloading is as legal as the thing you download. Glutton doesn't break DRM,
 get around paywalls, or sign in as anyone. YouTube videos that need an account, like age-restricted,
