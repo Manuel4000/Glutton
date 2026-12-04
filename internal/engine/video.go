@@ -19,6 +19,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"sort"
 	"strings"
 	"sync"
@@ -226,7 +227,7 @@ type infoCacheEntry struct {
 	info *ytInfo
 }
 
-var ErrNeedsHelpers = errors.New("YouTube links need the free yt-dlp helper — open Settings › Helpers, or choose Get helpers when you paste the link")
+var ErrNeedsHelpers = errors.New("YouTube links need yt-dlp, which Glutton couldn't install on this computer — see Settings › YouTube components")
 
 // ytdlp runs yt-dlp and decodes its JSON. Results are cached briefly so the quality
 // picker and the download that follows don't ask twice.
@@ -248,15 +249,17 @@ func (m *Manager) ytdlp(ctx context.Context, page string, playlist, fresh bool) 
 	} else {
 		args = append(args, "--no-playlist")
 	}
-	if js := m.toolPath("deno"); js != "" {
-		args = append(args, "--js-runtimes", "deno:"+js)
-	} else if node, ok := m.nodeRuntime(); ok {
-		args = append(args, "--js-runtimes", "node:"+node)
+	// Deno is found on the PATH (Glutton's tools folder is put first); Node has to be named.
+	if m.toolPath("deno") == "" {
+		if _, ok := m.nodeRuntime(); ok {
+			args = append(args, "--js-runtimes", "node")
+		}
 	}
 	run := func(args []string) ([]byte, string, error) {
 		cctx, cancel := context.WithTimeout(ctx, 2*time.Minute)
 		defer cancel()
 		cmd := noWindow(exec.CommandContext(cctx, bin, append(args, "--", page)...))
+		cmd.Env = m.toolEnv()
 		var out, errb bytes.Buffer
 		cmd.Stdout, cmd.Stderr = &out, &errb
 		err := cmd.Run()
@@ -275,6 +278,20 @@ func (m *Manager) ytdlp(ctx context.Context, page string, playlist, fresh bool) 
 		}
 		out, stderr, err = run(trimmed)
 	}
+	if err != nil && ctx.Err() == nil && !strings.Contains(stderr, "ERROR:") {
+		// Failed without saying why: try once more with nothing but the essentials.
+		minimal := []string{"-J", "--ignore-config"}
+		if playlist {
+			minimal = append(minimal, "--flat-playlist")
+		} else {
+			minimal = append(minimal, "--no-playlist")
+		}
+		if o, e, er := run(minimal); er == nil {
+			out, stderr, err = o, e, nil
+		} else if strings.TrimSpace(e) != "" {
+			stderr = e
+		}
+	}
 	if err != nil && ctx.Err() == nil && from == "glutton" && m.selfUpdate(ctx, bin) {
 		// YouTube changes often; a fresh yt-dlp usually fixes it.
 		out, stderr, err = run(args)
@@ -282,6 +299,10 @@ func (m *Manager) ytdlp(ctx context.Context, page string, playlist, fresh bool) 
 	if err != nil {
 		if ctx.Err() != nil {
 			return nil, ctx.Err()
+		}
+		if m.dataDir != "" {
+			os.MkdirAll(m.toolsDir(), 0o755)
+			os.WriteFile(filepath.Join(m.toolsDir(), "last-error.txt"), []byte(fmt.Sprintf("%s\n%s %s\n%v\n\n%s", time.Now().Format(time.RFC3339), bin, strings.Join(args, " "), err, stderr)), 0o644)
 		}
 		return nil, ytError(stderr, err)
 	}
@@ -329,7 +350,22 @@ func ytError(stderr string, err error) error {
 	low := strings.ToLower(msg)
 	switch {
 	case msg == "":
-		return fmt.Errorf("yt-dlp couldn't read this page (%v)", err)
+		// No ERROR line: keep what it did say, which is usually the real reason.
+		var said []string
+		for _, l := range strings.Split(strings.ReplaceAll(stderr, "\r", ""), "\n") {
+			l = strings.TrimSpace(l)
+			if l == "" || strings.HasPrefix(l, "WARNING:") || strings.HasPrefix(l, "[debug]") || strings.HasPrefix(l, "Traceback") || strings.HasPrefix(l, "File \"") {
+				continue
+			}
+			said = append(said, l)
+		}
+		if len(said) > 2 {
+			said = said[len(said)-2:]
+		}
+		if len(said) == 0 {
+			return fmt.Errorf("yt-dlp stopped without saying why (%v) — Settings › YouTube components › Check components shows whether it runs at all, and Reinstall usually fixes it", err)
+		}
+		return fmt.Errorf("yt-dlp failed: %s", tail(strings.Join(said, " — "), 300))
 	case strings.Contains(low, "sign in to confirm your age"), strings.Contains(low, "age-restricted"):
 		return errors.New("YouTube only shows this video to signed-in adults, so it can't be downloaded without an account")
 	case strings.Contains(low, "private video"):
@@ -492,7 +528,7 @@ func pickFormats(info *ytInfo, quality string, ffmpeg bool) (v, a *ytFormat, con
 			return nil, v, containerFor(nil, v), false, nil
 		}
 		if a != nil && !ffmpeg {
-			return nil, nil, "", false, errors.New("joining video and audio needs ffmpeg — get it in Settings › Helpers")
+			return nil, nil, "", false, errors.New("joining video and audio needs ffmpeg — get it in Settings › YouTube components")
 		}
 		return v, a, containerFor(v, a), false, nil
 	}
@@ -504,7 +540,7 @@ func pickFormats(info *ytInfo, quality string, ffmpeg bool) (v, a *ytFormat, con
 		}
 		if quality == "mp3" {
 			if !ffmpeg {
-				return nil, nil, "", false, errors.New("MP3 needs ffmpeg to convert the audio — get it in Settings › Helpers")
+				return nil, nil, "", false, errors.New("MP3 needs ffmpeg to convert the audio — get it in Settings › YouTube components")
 			}
 			return nil, a, "mp3", true, nil
 		}
@@ -549,7 +585,7 @@ func pickFormats(info *ytInfo, quality string, ffmpeg bool) (v, a *ytFormat, con
 		return bestMuxed, nil, containerFor(bestMuxed, nil), false, nil
 	}
 	if bestV != nil && !ffmpeg {
-		return nil, nil, "", false, errors.New("this video comes as separate video and audio, which need ffmpeg to join — get it in Settings › Helpers")
+		return nil, nil, "", false, errors.New("this video comes as separate video and audio, which need ffmpeg to join — get it in Settings › YouTube components")
 	}
 	return nil, nil, "", false, errors.New("no stream matches that quality")
 }
@@ -713,16 +749,50 @@ func (d *Download) runVideo() {
 	quality := d.opts.Quality
 	d.status = StatusProbing
 	d.restoreKidsLocked()
-	d.eventLocked("info", "Asking yt-dlp where this video's streams are…")
 	d.mu.Unlock()
 	d.mgr.markDirty()
-
 	fail := func(err error) {
 		if d.ctx.Err() == nil {
 			d.event("error", "%s", err.Error())
 			d.setError(err.Error())
 		}
 	}
+
+	// First YouTube download: install what's missing (yt-dlp, Deno, ffmpeg), then carry on.
+	var missing []string
+	for _, n := range toolNames {
+		if d.mgr.toolPath(n) == "" && !(n == "deno" && d.mgr.hasNode()) {
+			if _, can := toolAssetFor(n, runtime.GOOS, runtime.GOARCH); can {
+				missing = append(missing, n)
+			}
+		}
+	}
+	if len(missing) > 0 {
+		mb := 0
+		for _, n := range missing {
+			mb += approxMB(n, runtime.GOOS)
+		}
+		d.mu.Lock()
+		d.phase = "installing"
+		d.eventLocked("info", "Installing what YouTube needs: %s (about %d MB, only this once)", strings.Join(missing, ", "), mb)
+		d.mu.Unlock()
+		err := d.mgr.EnsureTools(d.ctx, missing, nil)
+		d.mu.Lock()
+		d.phase = ""
+		if err == nil {
+			d.eventLocked("done", "Installed %s", strings.Join(missing, ", "))
+		}
+		d.mu.Unlock()
+		if err != nil && d.mgr.toolPath("yt-dlp") == "" {
+			fail(err)
+			return
+		}
+		if err != nil {
+			d.event("info", "%s — carrying on without it", err.Error())
+		}
+	}
+	d.event("info", "Asking yt-dlp where this video's streams are…")
+
 	info, err := d.mgr.ytdlp(d.ctx, spec.Page, false, false) // a cached answer is minutes old at most; addresses last hours
 	if err != nil {
 		fail(err)
@@ -992,7 +1062,7 @@ func (d *Download) joinStreams() error {
 	ffmpeg := d.mgr.toolPath("ffmpeg")
 	needFF := len(files) > 1 || spec.MP3
 	if needFF && ffmpeg == "" {
-		return errors.New("joining video and audio needs ffmpeg — get it in Settings › Helpers, then choose Try again")
+		return errors.New("joining video and audio needs ffmpeg — get it in Settings › YouTube components, then choose Try again")
 	}
 	if ffmpeg == "" || (len(files) == 1 && !spec.MP3 && roles[0] == "both") {
 		if err := os.Rename(files[0], out); err != nil {

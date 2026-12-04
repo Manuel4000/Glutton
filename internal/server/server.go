@@ -97,6 +97,10 @@ func New(mgr *engine.Manager, dataDir, listen string) *Server {
 	mux.HandleFunc("GET /api/video", s.auth(s.videoInfo))
 	mux.HandleFunc("GET /api/tools", s.auth(func(w http.ResponseWriter, r *http.Request) { writeJSON(w, 200, s.mgr.Tools()) }))
 	mux.HandleFunc("POST /api/tools/fetch", s.auth(s.fetchTools))
+	mux.HandleFunc("GET /api/tools/check", s.auth(func(w http.ResponseWriter, r *http.Request) {
+		checks, last := s.mgr.CheckTools(r.Context())
+		writeJSON(w, 200, map[string]any{"checks": checks, "lastError": last, "os": runtime.GOOS + "/" + runtime.GOARCH})
+	}))
 	mux.HandleFunc("GET /api/thumb", s.auth(s.thumb))
 	mux.HandleFunc("GET /stream/{id}", s.auth(s.stream))
 	mux.HandleFunc("GET /play/{id}", s.auth(s.play))

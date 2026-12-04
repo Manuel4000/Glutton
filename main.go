@@ -28,7 +28,7 @@ import (
 )
 
 // version is set at release time with -ldflags "-X main.version=…".
-var version = "2.2.0"
+var version = "2.3.0"
 
 const usage = `Glutton %s — fast, adaptive downloads
 

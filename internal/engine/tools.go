@@ -22,6 +22,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"runtime"
 	"strings"
 	"sync"
@@ -39,7 +40,8 @@ type ToolStatus struct {
 	Size     int64   `json:"size,omitempty"`     // download size while fetching
 	Error    string  `json:"error,omitempty"`
 	CanFetch bool    `json:"canFetch"`
-	Hint     string  `json:"hint,omitempty"` // how to install it when Glutton can't
+	Hint     string  `json:"hint,omitempty"`     // how to install it when Glutton can't
+	ApproxMB int     `json:"approxMB,omitempty"` // download size, roughly, for this computer
 }
 
 var toolNames = []string{"yt-dlp", "deno", "ffmpeg"}
@@ -55,12 +57,33 @@ var toolBase = map[string]string{
 	"yt-dlp": "https://github.com/yt-dlp/yt-dlp/releases/latest/download/",
 	"deno":   "https://github.com/denoland/deno/releases/latest/download/",
 	"ffmpeg": "https://github.com/yt-dlp/FFmpeg-Builds/releases/download/latest/",
+	"riedl":  "https://ffmpeg.martin-riedl.de", // static ffmpeg builds for macOS and Linux
+}
+
+// approxMB is roughly how much each component downloads, for telling people before they wait.
+func approxMB(name, goos string) int {
+	switch name {
+	case "yt-dlp":
+		if goos == "windows" {
+			return 18
+		}
+		return 35
+	case "deno":
+		return 45
+	case "ffmpeg":
+		if goos == "windows" {
+			return 160
+		}
+		return 40
+	}
+	return 0
 }
 
 type toolAsset struct {
 	file  string // release file name
 	sums  string // checksum file in the same release ("" = none published)
 	inner string // for zips: the path suffix of the program inside
+	riedl string // macOS/Linux ffmpeg: platform on ffmpeg.martin-riedl.de, newest release looked up
 }
 
 func exe(name string) string {
@@ -107,31 +130,56 @@ func toolAssetFor(name, goos, goarch string) (toolAsset, bool) {
 			return toolAsset{file: f, sums: f + ".sha256sum", inner: inner}, true
 		}
 	case "ffmpeg":
-		// Only Windows has a ready-made zip; Mac and Linux install it with their package manager.
-		if goos == "windows" {
+		switch {
+		case goos == "windows":
 			f := "ffmpeg-master-latest-win64-gpl.zip"
 			if goarch == "arm64" {
 				f = "ffmpeg-master-latest-winarm64-gpl.zip"
 			}
 			return toolAsset{file: f, sums: "checksums.sha256", inner: "/bin/ffmpeg.exe"}, true
+		case (goos == "darwin" || goos == "linux") && (goarch == "amd64" || goarch == "arm64"):
+			plat := map[string]string{"darwin": "macos", "linux": "linux"}[goos] + "/" + goarch
+			return toolAsset{file: "ffmpeg.zip", inner: "ffmpeg", riedl: plat}, true
 		}
 	}
 	return toolAsset{}, false
 }
 
+// toolHint is the do-it-yourself route, shown only if Glutton's own install fails.
 func toolHint(name string) string {
 	switch name {
 	case "ffmpeg":
 		switch runtime.GOOS {
 		case "darwin":
-			return "Install it with Homebrew: brew install ffmpeg"
+			return "Or install it with Homebrew: brew install ffmpeg"
 		case "linux":
-			return "Install it with your package manager, for example: sudo apt install ffmpeg"
+			return "Or install it with your package manager, for example: sudo apt install ffmpeg"
 		}
 	case "deno":
-		return "Install it from deno.com, or install Node.js 22 or newer"
+		return "Or install it from deno.com, or install Node.js 22 or newer"
+	case "yt-dlp":
+		return "Or install it from github.com/yt-dlp/yt-dlp"
 	}
 	return ""
+}
+
+// toolEnv is the environment helpers run in: Glutton's tools folder comes first on the PATH, so
+// yt-dlp finds Glutton's Deno without being told where it is (a path like C:\… confuses
+// --js-runtimes deno:PATH on Windows, because of the colon).
+func (m *Manager) toolEnv() []string {
+	env := os.Environ()
+	if m.dataDir == "" {
+		return env
+	}
+	dir := m.toolsDir()
+	for i, kv := range env {
+		k, v, _ := strings.Cut(kv, "=")
+		if strings.EqualFold(k, "PATH") {
+			env[i] = k + "=" + dir + string(os.PathListSeparator) + v
+			return env
+		}
+	}
+	return append(env, "PATH="+dir)
 }
 
 type toolState struct {
@@ -141,9 +189,19 @@ type toolState struct {
 	cachedAt time.Time
 	updated  time.Time // last yt-dlp self-update attempt
 	info     map[string]infoCacheEntry
+	node     bool
+	nodeAt   time.Time
 }
 
 func (m *Manager) toolsDir() string { return filepath.Join(m.dataDir, "tools") }
+
+// GLUTTON_COMPONENTS_MIRROR points component downloads at a mirror with the same layout
+// (<mirror>/yt-dlp/, /deno/, /ffmpeg/, /riedl/…), for offline networks and testing.
+func init() {
+	if m := strings.TrimRight(os.Getenv("GLUTTON_COMPONENTS_MIRROR"), "/"); m != "" {
+		toolBase["yt-dlp"], toolBase["deno"], toolBase["ffmpeg"], toolBase["riedl"] = m+"/yt-dlp/", m+"/deno/", m+"/ffmpeg/", m+"/riedl"
+	}
+}
 
 // toolPath finds a helper: Glutton's own copy first (it can keep it up to date), then the system's.
 func (m *Manager) toolPath(name string) string {
@@ -210,8 +268,8 @@ func (m *Manager) Tools() []ToolStatus {
 		}
 		path, from := m.toolLocate(n)
 		_, can := toolAssetFor(n, runtime.GOOS, runtime.GOARCH)
-		st := ToolStatus{Name: n, Purpose: toolPurpose[n], Path: path, From: from, CanFetch: can, Hint: toolHint(n)}
-		if n == "deno" && path == "" {
+		st := ToolStatus{Name: n, Purpose: toolPurpose[n], Path: path, From: from, CanFetch: can, Hint: toolHint(n), ApproxMB: approxMB(n, runtime.GOOS)}
+		if n == "deno" && path == "" && m.hasNode() {
 			if node, ok := m.nodeRuntime(); ok {
 				st.Path, st.From = node, "system (Node.js)"
 			}
@@ -318,11 +376,29 @@ func (m *Manager) fetchTool(name string) error {
 	base := toolBase[name]
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Minute)
 	defer cancel()
+	fileURL, sumsURL := base+a.file, ""
+	if a.sums != "" {
+		sumsURL = base + a.sums
+	}
+	if a.riedl != "" {
+		// The build server lists releases newest first; take the newest one's ZIP and SHA256.
+		root := toolBase["riedl"]
+		page, err := httpGetSmall(ctx, m.client, root+"/info/history/"+a.riedl+"/release", 4<<20)
+		if err != nil {
+			return fmt.Errorf("couldn't find the latest ffmpeg build: %w", err)
+		}
+		mm := regexp.MustCompile(`/info/detail/` + regexp.QuoteMeta(a.riedl) + `/([A-Za-z0-9._-]+)`).FindSubmatch(page)
+		if mm == nil {
+			return errors.New("couldn't find the latest ffmpeg build on its download page")
+		}
+		fileURL = root + "/download/" + a.riedl + "/" + string(mm[1]) + "/ffmpeg.zip"
+		sumsURL = fileURL + ".sha256"
+	}
 
 	// The published checksum, when there is one.
 	want := ""
-	if a.sums != "" {
-		b, err := httpGetSmall(ctx, m.client, base+a.sums, 1<<20)
+	if sumsURL != "" {
+		b, err := httpGetSmall(ctx, m.client, sumsURL, 1<<20)
 		if err == nil {
 			want = findSum(string(b), a.file)
 			if want == "" {
@@ -342,7 +418,7 @@ func (m *Manager) fetchTool(name string) error {
 	}
 	defer os.Remove(tmp.Name())
 	defer tmp.Close()
-	req, _ := http.NewRequestWithContext(ctx, http.MethodGet, base+a.file, nil)
+	req, _ := http.NewRequestWithContext(ctx, http.MethodGet, fileURL, nil)
 	req.Header.Set("User-Agent", "Glutton")
 	resp, err := m.client.Do(req)
 	if err != nil {
@@ -454,4 +530,133 @@ func unzipOne(zipPath, suffix, dest string) error {
 		}
 	}
 	return fmt.Errorf("%s wasn't in the downloaded archive", strings.TrimPrefix(suffix, "/"))
+}
+
+// EnsureTools installs any of the named components that are missing and Glutton can fetch,
+// waiting until they're done. on reports overall progress (0–1).
+func (m *Manager) EnsureTools(ctx context.Context, names []string, on func(float64)) error {
+	var need []string
+	for _, n := range names {
+		_, can := toolAssetFor(n, runtime.GOOS, runtime.GOARCH)
+		if m.toolPath(n) == "" && can {
+			need = append(need, n)
+		}
+	}
+	if len(need) == 0 {
+		return nil
+	}
+	m.FetchTools(need) // already fetching is fine: we wait for it below
+	for {
+		busy, prog := false, 0.0
+		for _, t := range m.Tools() {
+			for _, n := range need {
+				if t.Name != n {
+					continue
+				}
+				if t.Fetching {
+					busy = true
+					prog += t.Progress
+				} else {
+					prog++
+				}
+			}
+		}
+		if on != nil {
+			on(prog / float64(len(need)))
+		}
+		if !busy {
+			break
+		}
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-time.After(300 * time.Millisecond):
+		}
+	}
+	var failed []string
+	for _, t := range m.Tools() {
+		for _, n := range need {
+			if t.Name == n && t.Path == "" {
+				failed = append(failed, fmt.Sprintf("%s (%s)", n, firstNonEmpty(t.Error, "not installed")))
+			}
+		}
+	}
+	if len(failed) > 0 {
+		return fmt.Errorf("couldn't install %s", strings.Join(failed, ", "))
+	}
+	return nil
+}
+
+// ToolCheck is the result of running one component.
+type ToolCheck struct {
+	Name    string `json:"name"`
+	Path    string `json:"path,omitempty"`
+	From    string `json:"from,omitempty"`
+	OK      bool   `json:"ok"`
+	Version string `json:"version,omitempty"`
+	Output  string `json:"output,omitempty"`
+}
+
+// CheckTools runs each component once ("--version") so problems show up before a download.
+func (m *Manager) CheckTools(ctx context.Context) ([]ToolCheck, string) {
+	var out []ToolCheck
+	for _, n := range toolNames {
+		path, from := m.toolLocate(n)
+		c := ToolCheck{Name: n, Path: path, From: from}
+		if path == "" && n == "deno" {
+			if node, ok := m.nodeRuntime(); ok {
+				path, c.Path, c.From = node, node, "system (Node.js)"
+			}
+		}
+		if path == "" {
+			c.Output = "not installed"
+			out = append(out, c)
+			continue
+		}
+		flag := "--version"
+		if n == "ffmpeg" {
+			flag = "-version"
+		}
+		cctx, cancel := context.WithTimeout(ctx, 45*time.Second)
+		cmd := noWindow(exec.CommandContext(cctx, path, flag))
+		cmd.Env = m.toolEnv()
+		b, err := cmd.CombinedOutput()
+		cancel()
+		text := strings.TrimSpace(string(b))
+		first, _, _ := strings.Cut(text, "\n")
+		c.Version = strings.TrimSpace(first)
+		c.OK = err == nil && c.Version != ""
+		if !c.OK {
+			c.Output = tail(text, 600)
+			if err != nil {
+				c.Output = strings.TrimSpace(c.Output + " (" + err.Error() + ")")
+			}
+		}
+		out = append(out, c)
+	}
+	last, _ := os.ReadFile(filepath.Join(m.toolsDir(), "last-error.txt"))
+	return out, string(last)
+}
+
+func tail(s string, n int) string {
+	if len(s) <= n {
+		return s
+	}
+	return "…" + s[len(s)-n:]
+}
+
+// hasNode reports a usable Node.js (cached, since it runs node --version).
+func (m *Manager) hasNode() bool {
+	m.tools.mu.Lock()
+	if m.tools.nodeAt.After(time.Now().Add(-time.Minute)) {
+		ok := m.tools.node
+		m.tools.mu.Unlock()
+		return ok
+	}
+	m.tools.mu.Unlock()
+	_, ok := m.nodeRuntime()
+	m.tools.mu.Lock()
+	m.tools.node, m.tools.nodeAt = ok, time.Now()
+	m.tools.mu.Unlock()
+	return ok
 }

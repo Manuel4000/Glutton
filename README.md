@@ -108,19 +108,22 @@ each across many connections in 10 MB requests (YouTube slows down bigger ones),
 them. The chunk map shows the video stream first, then the sound. Pausing keeps your progress, and
 resuming asks YouTube for fresh stream addresses, because the old ones expire after a few hours.
 
-Glutton uses three free helper programs for this, and uses them from your system if they're
-installed:
+YouTube needs three free components. **Glutton installs them itself** the first time you download
+from YouTube (you'll see "Installing" with progress), or whenever you choose **Install all** in
+Settings › YouTube components:
 
-| Helper | What for | If it's missing |
+| Component | What for | Where Glutton gets it |
 |---|---|---|
-| [yt-dlp](https://github.com/yt-dlp/yt-dlp) | Reads the YouTube page and finds the streams | Glutton fetches the official build for your computer |
-| [Deno](https://deno.com) | The JavaScript runtime yt-dlp needs for YouTube | Fetched the same way (Node.js 22+ also works) |
-| [ffmpeg](https://ffmpeg.org) | Joins video and sound, or converts to MP3 | Fetched on Windows. Mac: `brew install ffmpeg`. Linux: your package manager |
+| [yt-dlp](https://github.com/yt-dlp/yt-dlp) | Reads the YouTube page and finds the streams | Its official GitHub release, checked against `SHA2-256SUMS` |
+| [Deno](https://deno.com) | The JavaScript runtime yt-dlp needs for YouTube | Its official GitHub release, checked against its `.sha256sum` |
+| [ffmpeg](https://ffmpeg.org) | Joins video and sound, or converts to MP3 | Windows: yt-dlp's FFmpeg builds. Mac and Linux: the newest release from [Martin Riedl's build server](https://ffmpeg.martin-riedl.de). Both checked against published SHA-256 sums |
 
-Fetched helpers come from each project's GitHub releases, are checked against the published
-checksums, and live in Glutton's data folder under `tools`. If YouTube changes something and
-reading a page fails, Glutton updates its own copy of yt-dlp and tries once more. Without
-ffmpeg, YouTube tops out at 360p, the largest size it sends with sound included.
+They go in the `tools` folder inside Glutton's data folder, and Glutton's own copies are used before
+any installed on your system, so an old system yt-dlp can't get in the way. **Update** fetches the
+newest release; **Check components** runs each one and gives you a report to copy. If YouTube
+changes something and reading a page fails, Glutton updates its copy of yt-dlp and tries again, and
+a failed download offers **Reinstall yt-dlp**. For networks without internet access, set
+`GLUTTON_COMPONENTS_MIRROR` to a mirror with the same layout.
 
 Age-restricted, private and members-only videos need a signed-in account and won't download.
 Only download videos you have the right to keep.

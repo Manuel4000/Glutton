@@ -469,10 +469,10 @@ dialog::backdrop { background: rgba(10, 11, 10, .55); }
     </div>
     <div class="hint">
       <span id="parsed"><span class="h-desk">Press <kbd class="k">Enter</kbd> to start. Patterns like <kbd class="k">img[001-120].jpg</kbd> expand.</span><span class="h-mob">Paste anything, then Download.</span></span>
-      <button class="chip hot" id="ytHelpers" hidden>Get helpers</button>
+      <button class="chip" id="ytHelpers" hidden>Install now</button>
       <button class="chip hot" id="ytQuality" hidden>Choose quality</button>
       <button class="chip hot" id="ytPick" hidden>Pick videos</button>
-      <button class="chip" id="ytFF" hidden>Get ffmpeg</button>
+      <button class="chip" id="ytFF" hidden>Install ffmpeg</button>
       <button class="chip hot" id="lookZip" hidden>Look inside this zip</button>
       <button class="chip hot" id="findFiles" hidden>Find files on this page</button>
       <button class="chip quiet" id="openFile" title=".torrent, .meta4 or .metalink">Open a file</button>
@@ -538,15 +538,17 @@ dialog::backdrop { background: rgba(10, 11, 10, .55); }
         <div class="full"><button type="button" class="btn" id="magnetHandler">Open magnet links with Glutton</button></div>
       </div>
       <div class="set-sec">
-        <h4>YouTube</h4>
+        <h4>YouTube components</h4>
         <div class="field full"><label for="sQuality">Quality when you just press Download</label><select id="sQuality">
           <option value="auto">Best that plays everywhere — MP4, up to 1080p</option>
           <option value="best">Highest quality — up to 4K or 8K, often WebM or MKV</option>
           <option value="1080">1080p at most</option><option value="720">720p at most</option><option value="480">480p at most</option><option value="360">360p at most</option>
           <option value="audio">Sound only — M4A</option><option value="mp3">Sound only — MP3</option>
         </select></div>
-        <p class="note">Glutton uses three free helper programs for YouTube. If they're already installed it uses those; otherwise it fetches them once from their official releases and checks each against its published checksum.</p>
+        <p class="note">YouTube needs three free components. Glutton installs them itself the first time you download from YouTube, from each project’s official releases, checked against the published checksums, into its own folder. Its own copies are used before any on your system.</p>
         <div id="helpersBox" class="full" style="display:grid;grid-template-columns:1fr"></div>
+        <div class="full" style="display:flex;flex-wrap:wrap;gap:8px;align-items:center"><button type="button" class="btn gold" id="installAll" hidden>Install all</button><button type="button" class="btn" id="checkTools">Check components</button><button type="button" class="btn ghost" id="copyReport" hidden>Copy report</button></div>
+        <pre id="checkOut" class="full" hidden style="margin:0;white-space:pre-wrap;font:12px/1.5 ui-monospace,Menlo,Consolas,monospace;background:var(--page);border:1px solid var(--rule);border-radius:var(--r-sm);padding:10px;max-height:220px;overflow:auto"></pre>
       </div>
       <div class="set-sec">
         <h4>Browser &amp; identity</h4>
@@ -662,20 +664,26 @@ function ytKind(u) {
 const tool = (n) => (lastStats.tools || []).find((t) => t.name === n) || {};
 const helpersMissing = () => ["yt-dlp", "deno"].filter((n) => !tool(n).path);
 const helpersFetching = () => (lastStats.tools || []).filter((t) => t.fetching);
+function installLine() {
+  const f = helpersFetching(); if (!f.length) return "Installing components";
+  return `Installing ${f.map((t) => t.name).join(", ")} ${Math.round((f.reduce((a, t) => a + (t.progress || 0), 0) / f.length) * 100)}%`;
+}
 function ytHint(kind, p) {
   const fetching = helpersFetching(), missing = helpersMissing();
   if (fetching.length) {
     const pct = Math.round((fetching.reduce((a, t) => a + (t.progress || 0), 0) / fetching.length) * 100);
-    p.textContent = `Fetching ${fetching.map((t) => t.name).join(" and ")}… ${pct}%`; return;
+    p.textContent = `Installing ${fetching.map((t) => t.name).join(", ")}… ${pct}%`; return;
   }
   const failed = (lastStats.tools || []).find((t) => t.error && !t.path);
   if (missing.length) {
     const can = missing.every((n) => tool(n).canFetch);
     p.className = failed ? "bad" : "ok";
-    const mb = missing.reduce((a, n) => a + ({ "yt-dlp": 30, deno: 45 }[n] || 0), 0);
-    p.textContent = failed ? `Couldn’t get ${failed.name}: ${failed.error}` : `A YouTube ${kind === "playlist" ? "playlist" : "video"}. Glutton reads YouTube with ${missing.length > 1 ? "two free helpers" : "a free helper"}, ${missing.join(" and ")} — about ${mb} MB, fetched once.`;
-    if (can) { $("ytHelpers").hidden = false; $("ytHelpers").textContent = failed ? "Try again" : "Get helpers"; }
-    else p.textContent += " " + (tool(missing[0]).hint || "");
+    const all = [...missing, ...(tool("ffmpeg").path ? [] : ["ffmpeg"])], mb = all.reduce((a, n) => a + (tool(n).approxMB || 0), 0);
+    if (failed) p.textContent = `Couldn’t install ${failed.name}: ${failed.error}`;
+    else if (can) p.textContent = `A YouTube ${kind === "playlist" ? "playlist" : "video"}. The first download installs what YouTube needs — ${all.join(", ")}, about ${mb} MB, once.`;
+    else p.textContent = `A YouTube ${kind === "playlist" ? "playlist" : "video"}. Glutton can’t install ${missing.join(" and ")} on this computer. ${tool(missing[0]).hint || ""}`;
+    if (can) { $("ytHelpers").hidden = false; $("ytHelpers").textContent = failed ? "Try again" : "Install now"; }
+    if (kind === "playlist" && !failed) { $("ytPick").hidden = false; $("ytPick").textContent = "Pick videos"; }
     return;
   }
   if (kind === "playlist") { p.textContent = "A YouTube playlist — pick the videos you want"; $("ytPick").hidden = false; $("ytPick").textContent = "Pick videos"; return; }
@@ -683,7 +691,7 @@ function ytHint(kind, p) {
   $("ytQuality").hidden = false;
   if (kind === "video+list") { $("ytPick").hidden = false; $("ytPick").textContent = "Pick from its playlist"; }
   if (!tool("ffmpeg").path) {
-    p.textContent += ". Without ffmpeg, YouTube stops at 360p";
+    p.textContent += tool("ffmpeg").canFetch ? ". The first download also installs ffmpeg, for HD" : ". Without ffmpeg, YouTube stops at 360p";
     if (tool("ffmpeg").canFetch) $("ytFF").hidden = false; else $("ytFF").hidden = true, (p.title = tool("ffmpeg").hint || "");
   }
 }
@@ -735,7 +743,6 @@ async function add(textOverride) {
   const text = (typeof textOverride === "string" ? textOverride : input.value).trim();
   if (!text) { input.focus(); return; }
   const single = /^\S+$/.test(text) ? ytKind(text) : "";
-  if (single && helpersMissing().length) { toast("YouTube needs the helpers first — one click: Get helpers"); preview(); return; }
   if (single === "playlist") { openPlaylist(text); return; }
   try {
     const r = await api("POST", "/api/downloads", { ...optsBody(), text });
@@ -775,7 +782,15 @@ addEventListener("drop", (e) => {
 { const q = new URLSearchParams(location.search).get("magnet"); if (q) { input.value = q; autosize(); preview(); history.replaceState(null, "", "/"); setTimeout(() => toast("Link ready — press Download"), 300); } }
 
 async function getHelpers(names) {
-  try { await api("POST", "/api/tools/fetch", { names: names || [] }); toast("Fetching the helpers — this happens once"); } catch (e) { toast(e.message); }
+  try { await api("POST", "/api/tools/fetch", { names: names || [] }); toast(names && names.length === 1 ? `Installing ${names[0]}…` : "Installing YouTube components — this happens once"); } catch (e) { toast(e.message); }
+}
+// Wait for components (the quality picker and playlists need yt-dlp before anything else).
+async function ensureComponents() {
+  const need = [...helpersMissing(), ...(tool("ffmpeg").path ? [] : ["ffmpeg"])].filter((n) => tool(n).canFetch);
+  if (!need.length) return true;
+  await getHelpers(need);
+  for (let i = 0; i < 2400; i++) { await new Promise((r) => setTimeout(r, 500)); if (!helpersFetching().length && lastStats.tools) break; }
+  return !helpersMissing().length;
 }
 $("ytHelpers").addEventListener("click", () => getHelpers());
 $("ytFF").addEventListener("click", () => getHelpers(["ffmpeg"]));
@@ -787,6 +802,11 @@ async function openQuality(url) {
   $("qTitle").textContent = "Reading the video…"; $("qMeta").textContent = ""; $("qThumb").hidden = true; $("qNote").textContent = ""; $("qGo").disabled = true;
   $("qList").replaceChildren(el("p", "q-wait", "Asking YouTube which qualities it has. This takes a few seconds."));
   dlg.showModal();
+  if (helpersMissing().length || (!tool("ffmpeg").path && tool("ffmpeg").canFetch)) {
+    $("qList").replaceChildren(el("p", "q-wait", "Installing what YouTube needs first — this happens once."));
+    if (!(await ensureComponents())) { $("qTitle").textContent = "Couldn’t install the components"; $("qList").replaceChildren(el("p", "q-wait", "See Settings › YouTube components.")); return; }
+    $("qList").replaceChildren(el("p", "q-wait", "Asking YouTube which qualities it has. This takes a few seconds."));
+  }
   try {
     const v = await api("GET", "/api/video?url=" + encodeURIComponent(url));
     if (qURL !== url) return;
@@ -822,6 +842,7 @@ $("qGo").addEventListener("click", async () => {
   } catch (e) { toast(e.message); }
 });
 async function openPlaylist(url) {
+  if (helpersMissing().length) { toast("Installing what YouTube needs first — this happens once"); if (!(await ensureComponents())) { toast("Couldn’t install the components — see Settings › YouTube components"); return; } }
   toast("Reading the playlist…");
   try {
     const v = await api("GET", "/api/video?playlist=1&url=" + encodeURIComponent(url));
@@ -925,7 +946,7 @@ function renderMouth(st) {
 function statusLine(d) {
   const t = d.torrent, pct = d.size > 0 ? Math.floor((d.done / d.size) * 100) : 0, out = [];
   switch (d.status) {
-    case "probing": return [[d.kind === "video" ? "Asking YouTube where the streams are" : "Opening the line"]];
+    case "probing": return [[d.kind === "video" ? (d.phase === "installing" ? installLine() : "Asking YouTube where the streams are") : "Opening the line"]];
     case "queued": return [["Waiting its turn"], d.done > 0 ? [`${pct}% already`] : null].filter(Boolean);
     case "paused": return [["Paused"], d.size > 0 ? [`${pct}% of ${bytes(d.size)}`] : null].filter(Boolean);
     case "verifying": return [[d.kind === "video" ? (/mp3/i.test((d.video || {}).choice || "") ? "Converting to MP3" : "Joining video and sound") : "Checking the file"]];
@@ -1131,8 +1152,9 @@ function actionsFor(d) {
     case "seeding": primary.push(["Stop sharing", "pause", "", ""]); break;
     case "paused": primary.push(["Resume", "resume", "gold", "i-play"]); break;
     case "error":
-      if (d.kind === "video" && /yt-dlp helper/.test(d.error || "") && helpersMissing().length) primary.push(["Get helpers", "helpers", "rat", ""]);
-      if (d.kind === "video" && /needs ffmpeg/.test(d.error || "") && !tool("ffmpeg").path && tool("ffmpeg").canFetch) primary.push(["Get ffmpeg", "ffmpeg", "rat", ""]);
+      if (d.kind === "video" && helpersMissing().length && tool("yt-dlp").canFetch) primary.push(["Install components", "helpers", "rat", ""]);
+      else if (d.kind === "video" && /^yt-dlp|couldn.t install/i.test(d.error || "") && tool("yt-dlp").canFetch) primary.push(["Reinstall yt-dlp", "reinstall", "rat", ""]);
+      if (d.kind === "video" && /needs ffmpeg/.test(d.error || "") && !tool("ffmpeg").path && tool("ffmpeg").canFetch) primary.push(["Install ffmpeg", "ffmpeg", "rat", ""]);
       primary.push(/changed on the server|checksum|no longer offered/.test(d.error || "") ? ["Start over", "restart", "gold", ""] : ["Try again", "retry", "gold", ""]); break;
     case "completed": primary.push(["Open", "open", "gold", ""]); if (d.archive && !d.extracted) primary.push(["Extract", "extract", "", ""]); break;
   }
@@ -1143,6 +1165,7 @@ function actionsFor(d) {
 async function act(d, a) {
   if (a === "play") { window.open(`/play/${d.id}?token=${encodeURIComponent(TOKEN)}`, "_blank"); return; }
   if (a === "helpers") { getHelpers(); return; }
+  if (a === "reinstall") { getHelpers(["yt-dlp"]); return; }
   if (a === "ffmpeg") { getHelpers(["ffmpeg"]); return; }
   if (a === "copy") { try { await navigator.clipboard.writeText(d.url); toast("Link copied"); } catch (e) { toast(d.url); } return; }
   if (a === "remove" || a === "delete") return bulk(a, [d]);
@@ -1243,6 +1266,7 @@ function renderFocus() {
   else if (d.status === "queued") { big = "Next"; word = true; unit = "waiting for a free slot"; }
   else if (d.status === "error") { big = "Failed"; word = true; unit = "details below"; }
   else if (d.status === "verifying") { big = d.kind === "video" ? "Joining" : "Checking"; word = true; unit = d.kind === "video" ? (/MP3/.test(vv.choice || "") ? "converting the sound to MP3" : "video and sound into one file, no re-encoding") : "making sure the file is right"; }
+  else if (d.kind === "video" && d.phase === "installing") { big = "Installing"; word = true; unit = installLine().toLowerCase() + " — only this once"; }
   else { big = "Starting"; word = true; unit = d.kind === "torrent" ? "looking for peers" : d.kind === "video" ? "asking YouTube where the streams are" : "opening the line"; }
   n.textContent = big; n.classList.toggle("word", word); u.textContent = unit;
   room.facts.replaceChildren();
@@ -1582,17 +1606,32 @@ function renderHelpers() {
   for (const t of lastStats.tools || []) {
     const row = el("div", "helper"), name = el("b", "", t.name);
     let st, cls = "ok";
-    if (t.fetching) st = `Fetching… ${Math.round((t.progress || 0) * 100)}%${t.size ? ` of ${bytes(t.size)}` : ""}`;
-    else if (t.path) st = t.from === "glutton" ? "Ready — Glutton’s own copy" : `Ready — installed on this computer${t.from.includes("Node") ? " (Node.js)" : ""}`;
-    else { st = t.error ? `Couldn’t fetch it: ${t.error}` : "Not installed"; cls = "no"; }
+    if (t.fetching) st = `Installing… ${Math.round((t.progress || 0) * 100)}%${t.size ? ` of ${bytes(t.size)}` : ""}`;
+    else if (t.path) st = t.from === "glutton" ? "Installed — Glutton’s own copy" : `Using the copy on this computer${t.from.includes("Node") ? " (Node.js)" : ""}`;
+    else { st = t.error ? `Couldn’t install it: ${t.error}` : `Not installed yet — about ${t.approxMB || "?"} MB`; cls = "no"; }
+    if (t.error && t.path) st += ` · last update failed: ${t.error}`;
     row.append(name, el("p", "", t.purpose), el("span", "st " + cls, st));
-    if (!t.path && !t.fetching) {
-      if (t.canFetch) { const b = el("button", "btn gold", t.error ? "Try again" : "Get it"); b.type = "button"; b.onclick = () => getHelpers([t.name]); row.append(b); }
-      else if (t.hint) row.append(el("p", "", t.hint));
-    }
+    if (!t.fetching && t.canFetch) {
+      const label = !t.path ? (t.error ? "Try again" : "Install") : t.from === "glutton" ? "Update" : "Use Glutton’s own";
+      const b = el("button", "btn " + (t.path ? "" : "gold"), label); b.type = "button"; b.title = t.path && t.from !== "glutton" ? "Install a fresh copy for Glutton; it’s used instead of the one on your system" : ""; b.onclick = () => getHelpers([t.name]); row.append(b);
+    } else if (!t.path && !t.fetching && t.hint) row.append(el("p", "", t.hint));
     box.append(row);
   }
+  $("installAll").hidden = !(lastStats.tools || []).some((t) => !t.path && t.canFetch && !t.fetching);
 }
+$("installAll").addEventListener("click", () => getHelpers());
+let report = "";
+$("checkTools").addEventListener("click", async () => {
+  const out = $("checkOut"); out.hidden = false; out.textContent = "Running each component…";
+  try {
+    const r = await api("GET", "/api/tools/check");
+    const lines = [`Glutton on ${r.os}`];
+    for (const c of r.checks) lines.push(`${c.ok ? "✓" : "✗"} ${c.name}: ${c.ok ? c.version : c.output || "not working"}${c.path ? `\n    ${c.path} (${c.from})` : ""}`);
+    if (r.lastError) lines.push("", "Last time yt-dlp failed:", r.lastError.trim());
+    report = lines.join("\n"); out.textContent = report; $("copyReport").hidden = false;
+  } catch (e) { out.textContent = e.message; }
+});
+$("copyReport").addEventListener("click", async () => { try { await navigator.clipboard.writeText(report); toast("Report copied"); } catch (e) { toast("Couldn’t copy — select the text instead"); } });
 $("openSettings").addEventListener("click", openSettings); $("openSettings2").addEventListener("click", openSettings);
 $("setForm").addEventListener("submit", async (e) => {
   if (e.submitter && e.submitter.value !== "save") return;

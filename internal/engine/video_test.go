@@ -257,6 +257,21 @@ func fakeYtDlp(t *testing.T, dataDir string, info *ytInfo) {
 	if err := os.WriteFile(filepath.Join(dataDir, "tools", "yt-dlp"), []byte(script), 0o755); err != nil {
 		t.Fatal(err)
 	}
+	os.WriteFile(filepath.Join(dataDir, "tools", "deno"), []byte("#!/bin/sh\necho deno 2.6.0\n"), 0o755)
+}
+
+// noInternet points every component download at a server that isn't there.
+func noInternet(t *testing.T) {
+	old := map[string]string{}
+	for k, v := range toolBase {
+		old[k] = v
+		toolBase[k] = "http://127.0.0.1:1/"
+	}
+	t.Cleanup(func() {
+		for k, v := range old {
+			toolBase[k] = v
+		}
+	})
 }
 
 func TestYouTubeEndToEnd(t *testing.T) {
@@ -421,6 +436,7 @@ func TestPlaylistListing(t *testing.T) {
 }
 
 func TestNeedsHelpersMessage(t *testing.T) {
+	noInternet(t)
 	m := NewManager(t.TempDir(), false)
 	t.Setenv("PATH", t.TempDir())
 	m.forgetToolCache()
@@ -516,5 +532,153 @@ func TestUnzipOne(t *testing.T) {
 	}
 	if findSum(strings.Repeat("c", 64)+"\n", "x") != strings.Repeat("c", 64) {
 		t.Fatal("findSum bare hash")
+	}
+}
+
+func zipOf(t *testing.T, name string, data []byte) []byte {
+	return makeZip(t, map[string][]byte{name: data})
+}
+
+func shaHex(b []byte) string { h := sha256.Sum256(b); return hex.EncodeToString(h[:]) }
+
+// fakeReleases serves yt-dlp, Deno and ffmpeg the way their real download sites do.
+func fakeReleases(t *testing.T, ytdlp, deno, ffmpeg []byte) {
+	if runtime.GOOS == "windows" {
+		t.Skip("stand-in programs are shell scripts")
+	}
+	ya, _ := toolAssetFor("yt-dlp", runtime.GOOS, runtime.GOARCH)
+	da, _ := toolAssetFor("deno", runtime.GOOS, runtime.GOARCH)
+	fa, ok := toolAssetFor("ffmpeg", runtime.GOOS, runtime.GOARCH)
+	if !ok || fa.riedl == "" {
+		t.Skip("ffmpeg comes from elsewhere on this system")
+	}
+	dz := zipOf(t, da.inner, deno)
+	fz := zipOf(t, "ffmpeg", ffmpeg)
+	build := "1795204341_9.1"
+	mux := http.NewServeMux()
+	mux.HandleFunc("/yt/"+ya.file, func(w http.ResponseWriter, r *http.Request) { w.Write(ytdlp) })
+	mux.HandleFunc("/yt/"+ya.sums, func(w http.ResponseWriter, r *http.Request) {
+		fmt.Fprintf(w, "%s  %s\n", shaHex(ytdlp), ya.file)
+	})
+	mux.HandleFunc("/deno/"+da.file, func(w http.ResponseWriter, r *http.Request) { w.Write(dz) })
+	mux.HandleFunc("/deno/"+da.sums, func(w http.ResponseWriter, r *http.Request) { fmt.Fprintf(w, "%s  %s\n", shaHex(dz), da.file) })
+	mux.HandleFunc("/riedl/info/history/"+fa.riedl+"/release", func(w http.ResponseWriter, r *http.Request) {
+		fmt.Fprintf(w, `<table><tr><td><a href="/info/detail/%[1]s/%[2]s">9.1</a></td></tr><tr><td><a href="/info/detail/%[1]s/1789931697_9.0.2">9.0.2</a></td></tr></table>`, fa.riedl, build)
+	})
+	mux.HandleFunc("/riedl/download/"+fa.riedl+"/"+build+"/ffmpeg.zip", func(w http.ResponseWriter, r *http.Request) { w.Write(fz) })
+	mux.HandleFunc("/riedl/download/"+fa.riedl+"/"+build+"/ffmpeg.zip.sha256", func(w http.ResponseWriter, r *http.Request) { fmt.Fprintln(w, shaHex(fz)) })
+	srv := httptest.NewServer(mux)
+	t.Cleanup(srv.Close)
+	old := map[string]string{}
+	for k, v := range toolBase {
+		old[k] = v
+	}
+	toolBase["yt-dlp"], toolBase["deno"], toolBase["riedl"] = srv.URL+"/yt/", srv.URL+"/deno/", srv.URL+"/riedl"
+	t.Cleanup(func() {
+		for k, v := range old {
+			toolBase[k] = v
+		}
+	})
+}
+
+// TestInstallsComponentsOnFirstYouTubeDownload: a computer with none of the components gets
+// all three installed by the first YouTube download, which then finishes normally.
+func TestInstallsComponentsOnFirstYouTubeDownload(t *testing.T) {
+	media := t.TempDir()
+	vf, af := makeMedia(t, media)
+	vb, _ := os.ReadFile(vf)
+	ab, _ := os.ReadFile(af)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		b := map[string][]byte{"/137": vb, "/140": ab}[r.URL.Path]
+		if b == nil {
+			http.NotFound(w, r)
+			return
+		}
+		http.ServeContent(w, r, "", time.Unix(0, 0), strings.NewReader(string(b)))
+	}))
+	defer srv.Close()
+	info := ytFixture(srv.URL)
+	for i := range info.Formats {
+		switch info.Formats[i].ID {
+		case "137":
+			info.Formats[i].Size = float64(len(vb))
+		case "140":
+			info.Formats[i].Size = float64(len(ab))
+		}
+	}
+	data := t.TempDir()
+	jb, _ := json.Marshal(info)
+	jf := filepath.Join(data, "info.json")
+	os.WriteFile(jf, jb, 0o644)
+	realFF, _ := exec.LookPath("ffmpeg")
+	// The stand-in yt-dlp checks it can see Deno on its PATH, as the real one does.
+	ytdlp := []byte("#!/bin/sh\ncommand -v deno >/dev/null || { echo 'WARNING: no JS runtime' >&2; }\ncat '" + jf + "'\n")
+	fakeReleases(t, ytdlp, []byte("#!/bin/sh\necho deno 2.6.0\n"), []byte("#!/bin/sh\nexec '"+realFF+"' \"$@\"\n"))
+	bare := t.TempDir() // a "system" with nothing installed but the basics the scripts use
+	for _, tool := range []string{"cat"} {
+		if p, err := exec.LookPath(tool); err == nil {
+			os.Symlink(p, filepath.Join(bare, tool))
+		}
+	}
+	t.Setenv("PATH", bare)
+	m := NewManager(data, false)
+	m.forgetToolCache()
+	if p := m.toolPath("yt-dlp"); p != "" {
+		t.Skipf("yt-dlp is installed on this computer (%s)", p)
+	}
+	dir := t.TempDir()
+	d, err := m.Add(Options{URLs: []string{"https://www.youtube.com/watch?v=abcdefghijk"}, Dir: dir})
+	if err != nil {
+		t.Fatal(err)
+	}
+	v := waitDone(t, d)
+	if v.Status != StatusDone {
+		t.Fatalf("%s — %v", v.Error, v.Events)
+	}
+	for _, n := range toolNames {
+		if p, from := m.toolLocate(n); p == "" || from != "glutton" {
+			t.Errorf("%s not installed into Glutton's folder: %q %q", n, p, from)
+		}
+	}
+	installed := false
+	for _, e := range v.Events {
+		if strings.Contains(e.M, "Installing what YouTube needs") {
+			installed = true
+		}
+	}
+	if !installed || !strings.HasSuffix(v.Filename, ".mp4") {
+		t.Fatalf("events %v, file %s", v.Events, v.Filename)
+	}
+	checks, _ := m.CheckTools(t.Context())
+	for _, c := range checks {
+		if !c.OK {
+			t.Errorf("check %s: %+v", c.Name, c)
+		}
+	}
+	t.Logf("installed %v, then downloaded %s", toolNames, v.Filename)
+}
+
+func TestToolEnvPutsToolsFirst(t *testing.T) {
+	m := NewManager(t.TempDir(), false)
+	t.Setenv("PATH", "/usr/bin")
+	for _, kv := range m.toolEnv() {
+		if strings.HasPrefix(kv, "PATH=") {
+			if !strings.HasPrefix(kv, "PATH="+m.toolsDir()+string(os.PathListSeparator)) {
+				t.Fatalf("tools folder should come first: %s", kv)
+			}
+			return
+		}
+	}
+	t.Fatal("no PATH")
+}
+
+func TestYtErrorKeepsWhatItSaid(t *testing.T) {
+	e := ytError("WARNING: something\n[PYI-1234:ERROR] Failed to extract entry: python313.dll\n", fmt.Errorf("exit status 1"))
+	if !strings.Contains(e.Error(), "Failed to extract entry") {
+		t.Fatalf("the real reason should be kept: %v", e)
+	}
+	e = ytError("", fmt.Errorf("exit status 1"))
+	if !strings.Contains(e.Error(), "Check components") {
+		t.Fatalf("an empty failure should point to the check: %v", e)
 	}
 }
