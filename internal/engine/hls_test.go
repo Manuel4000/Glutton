@@ -147,7 +147,7 @@ func TestHLSVideoEndToEnd(t *testing.T) {
 	if took := time.Since(t0); took > 15*time.Second {
 		t.Fatalf("took %s: the stalled segment wasn't raced", took)
 	}
-	if !said(d, "Raced 1 straggling segment") || !said(d, "AES-128") {
+	if !said(d, "Raced 1 straggling piece") || !said(d, "AES-128") {
 		t.Fatal("expected a decrypted stream and a raced segment")
 	}
 	fp, err := exec.LookPath("ffprobe")

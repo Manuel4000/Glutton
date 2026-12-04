@@ -38,7 +38,7 @@ type VideoSpec struct {
 	MP3       bool          `json:"mp3,omitempty"`
 	Choice    string        `json:"choice,omitempty"` // human description of what was picked
 	Site      string        `json:"site,omitempty"`   // the site's name, as yt-dlp knows it
-	HLS       bool          `json:"hls,omitempty"`    // a stream came as HLS segments: remux when joining
+	HLS       bool          `json:"hls,omitempty"`    // a stream came in pieces (HLS or DASH): remux when joining
 	Streams   []StreamState `json:"streams,omitempty"`
 }
 
@@ -66,7 +66,8 @@ type videoKid struct {
 	desc     string
 	est      int64
 	finished bool
-	hls      bool // segments from a playlist, not one file
+	seg      string   // "" one file; "hls" or "dash": a list of pieces
+	frags    []hlsSeg // DASH: the pieces, as yt-dlp listed them
 }
 
 type videoState struct {
@@ -112,6 +113,11 @@ type ytFormat struct {
 	Downloader struct {
 		Chunk float64 `json:"http_chunk_size"`
 	} `json:"downloader_options"`
+	FragmentBase string `json:"fragment_base_url"`
+	Fragments    []struct {
+		URL  string `json:"url"`
+		Path string `json:"path"`
+	} `json:"fragments"`
 }
 
 type ytInfo struct {
@@ -146,6 +152,31 @@ func (f *ytFormat) hasAudio() bool {
 // isHLS: a playlist of segments (.m3u8) rather than one file.
 func (f *ytFormat) isHLS() bool { return f.Protocol == "m3u8_native" || f.Protocol == "m3u8" }
 
+// isDASH: a list of fragments yt-dlp spelled out (http_dash_segments).
+func (f *ytFormat) isDASH() bool { return f.Protocol == "http_dash_segments" && len(f.Fragments) > 0 }
+
+// isSegmented: many pieces to fetch and stitch, rather than one file to split.
+func (f *ytFormat) isSegmented() bool { return f.isHLS() || f.isDASH() }
+
+// dashFrags turns yt-dlp's fragment list into pieces to fetch.
+func (f *ytFormat) dashFrags() []hlsSeg {
+	base, _ := url.Parse(f.FragmentBase)
+	var out []hlsSeg
+	for i, fr := range f.Fragments {
+		u := fr.URL
+		if u == "" && base != nil {
+			if ref, err := url.Parse(fr.Path); err == nil {
+				u = base.ResolveReference(ref).String()
+			}
+		}
+		if u == "" {
+			continue
+		}
+		out = append(out, hlsSeg{url: u, off: -1, seq: int64(i)})
+	}
+	return out
+}
+
 func (f *ytFormat) usable() bool {
 	if f.URL == "" || f.Ext == "mhtml" || strings.Contains(f.Note, "storyboard") {
 		return false
@@ -153,7 +184,7 @@ func (f *ytFormat) usable() bool {
 	if b, ok := f.DRM.(bool); ok && b {
 		return false
 	}
-	return f.Protocol == "https" || f.Protocol == "http" || f.Protocol == "" || f.isHLS()
+	return f.Protocol == "https" || f.Protocol == "http" || f.Protocol == "" || f.isSegmented()
 }
 
 func (f *ytFormat) size(dur float64) int64 {
@@ -460,7 +491,7 @@ func (info *ytInfo) usable() []ytFormat {
 	var fileH float64
 	fileAudio := false
 	for _, f := range out {
-		if !f.isHLS() {
+		if !f.isSegmented() {
 			if f.hasVideo() {
 				fileH = max(fileH, f.Height)
 			} else if f.hasAudio() {
@@ -470,7 +501,7 @@ func (info *ytInfo) usable() []ytFormat {
 	}
 	keep := out[:0]
 	for _, f := range out {
-		if f.isHLS() && ((f.hasVideo() && f.Height <= fileH) || (!f.hasVideo() && fileAudio)) {
+		if f.isSegmented() && ((f.hasVideo() && f.Height <= fileH) || (!f.hasVideo() && fileAudio)) {
 			continue
 		}
 		keep = append(keep, f)
@@ -517,7 +548,7 @@ func videoScore(f *ytFormat, preferH264 bool) float64 {
 	if f.Range != "" && f.Range != "SDR" {
 		s -= 1 // HDR plays oddly on many screens; only pick it when it is all there is
 	}
-	if f.isHLS() {
+	if f.isSegmented() {
 		s -= 100 // same picture as one plain file: take the file, it splits better
 	}
 	return s + f.TBR/1e4
@@ -904,8 +935,14 @@ func (d *Download) runVideo() {
 	spec.HLS = false
 	for _, k := range d.vid.kids {
 		f := byID[k.format]
-		k.hls = f.isHLS()
-		spec.HLS = spec.HLS || k.hls
+		k.seg, k.frags = "", nil
+		switch {
+		case f.isHLS():
+			k.seg = "hls"
+		case f.isDASH():
+			k.seg, k.frags = "dash", f.dashFrags()
+		}
+		spec.HLS = spec.HLS || k.seg != ""
 		c := k.d
 		c.mu.Lock()
 		hdr := map[string]string{}
@@ -976,8 +1013,12 @@ func (d *Download) runVideo() {
 				}
 				c.mu.Unlock()
 			}()
-			if k.hls {
-				if err := c.runHLS(); err != nil {
+			if k.seg != "" {
+				run := c.runHLS
+				if k.seg == "dash" {
+					run = func() error { return c.runDASH(k.frags) }
+				}
+				if err := run(); err != nil {
 					if c.ctx.Err() == nil {
 						errCh <- fmt.Errorf("%s stream: %w", k.role, err)
 					}
