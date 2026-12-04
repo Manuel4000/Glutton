@@ -30,6 +30,9 @@ packaging/package.sh 2.5.0             # every download, into dist/ (the Windows
 - `test/bench/testserver` serves a file with per-connection speed caps, slow routes, latency and
   dropped connections; `test/bench/bench.py ./glutton <url> <sha256>` compares Glutton with curl,
   wget and fixed splits against it.
+- `test/bench/compare.py` races Glutton against Gopeed and curl on four simulated servers, checking
+  every file's SHA-256. **Actions › Compare with Gopeed › Run workflow** builds a Gopeed release
+  from source and runs it on GitHub; the table appears on the run's summary page.
 - `test/bench/btlab tracker` runs a local tracker, and `btlab make -o x.torrent -tracker URL
   -webseed URL FILE` makes torrents for it.
 

@@ -1,0 +1,54 @@
+# Glutton against Gopeed on the same simulated servers. Start it from
+# Actions › Compare with Gopeed › Run workflow; the results table appears on
+# the run's summary page and as a downloadable JSON file.
+name: Compare with Gopeed
+
+on:
+  workflow_dispatch:
+    inputs:
+      gopeed:
+        description: "Gopeed version to build (a tag of GopeedLab/gopeed)"
+        default: "v2.0.0"
+      runs:
+        description: "Runs per tool and scenario (the median is reported)"
+        default: "3"
+
+permissions:
+  contents: read
+
+jobs:
+  compare:
+    runs-on: ubuntu-latest
+    timeout-minutes: 150
+    env:
+      GOPEED_VERSION: ${{ inputs.gopeed }}
+      RUNS: ${{ inputs.runs }}
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
+          cache: false
+      - name: Build Glutton and the test server
+        run: |
+          go build -trimpath -o "$RUNNER_TEMP/glutton" ./cmd/glutton
+          go build -o "$RUNNER_TEMP/testserver" ./test/bench/testserver
+      - name: Build Gopeed
+        env:
+          GOTOOLCHAIN: auto # Gopeed asks for a newer Go; let Go fetch it
+        run: |
+          git clone --depth 1 --branch "$GOPEED_VERSION" https://github.com/GopeedLab/gopeed.git "$RUNNER_TEMP/gopeed-src"
+          cd "$RUNNER_TEMP/gopeed-src" && go build -trimpath -o "$RUNNER_TEMP/gopeed" ./cmd/gopeed
+      - name: Make a 400 MB test file
+        run: head -c 400M /dev/urandom > "$RUNNER_TEMP/bench.bin"
+      - name: Race them
+        run: >
+          python3 test/bench/compare.py
+          --glutton "$RUNNER_TEMP/glutton" --gopeed "$RUNNER_TEMP/gopeed"
+          --testserver "$RUNNER_TEMP/testserver" --file "$RUNNER_TEMP/bench.bin"
+          --runs "$RUNS" --gopeed-version "$GOPEED_VERSION"
+          --summary "$GITHUB_STEP_SUMMARY" --json comparison.json
+      - uses: actions/upload-artifact@v6
+        with:
+          name: comparison
+          path: comparison.json
