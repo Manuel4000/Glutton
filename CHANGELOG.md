@@ -2,6 +2,20 @@
 
 All notable changes to Glutton. Versions follow [semantic versioning](https://semver.org).
 
+## 2.7.0
+
+- **Video from far more sites.** Glutton recognises dozens of video sites from the link (Vimeo,
+  Twitch, X, SoundCloud, Reddit, Bandcamp and more), and for any other web page a new
+  **Look for a video** button asks yt-dlp, which reads many hundreds of sites. Sound-only sites
+  get the best sound, and Settings' "YouTube components" are now "Video components".
+- **HLS streams on Glutton's own engine.** Videos that only come as a playlist of segments
+  (`.m3u8`) are fetched 16 segments at a time, AES-128 decrypted as they land, with stragglers
+  raced on a second connection, then stitched and put into an MP4 without re-encoding. Pausing
+  keeps every finished segment. A bare `.m3u8` link works too. Plain files are still preferred
+  when they offer the same quality, because they split better.
+- Messages from a video's streams stay in the Decisions tab after the streams are joined.
+- A head-to-head benchmark against Gopeed runs on GitHub (Actions › Compare with Gopeed).
+
 ## 2.6.0
 
 - **Every network at once.** Connected to Wi-Fi and Ethernet, or Wi-Fi and a phone? Tick both in
