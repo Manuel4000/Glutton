@@ -161,6 +161,18 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: gh release create "v${RELEASE#v}" dist/* --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "Glutton ${RELEASE#v}" --notes-file notes.md
+      - name: Put the new version on the website
+        # Commits as the repository's owner, so the site always names the release you can download.
+        run: |
+          git fetch --depth 1 origin main
+          git checkout -B main origin/main
+          packaging/bump-site.sh "${RELEASE#v}"
+          if git diff --quiet docs; then exit 0; fi
+          git -c user.name="$GITHUB_REPOSITORY_OWNER" -c user.email="$OWNER_EMAIL" \
+            commit -q -m "Website: version ${RELEASE#v}" docs
+          git push origin main
+        env:
+          OWNER_EMAIL: ${{ vars.OWNER_EMAIL || format('{0}+{1}@users.noreply.github.com', github.repository_owner_id, github.repository_owner) }}
       - name: winget manifests
         run: packaging/windows/winget.sh "${RELEASE#v}" "$GITHUB_REPOSITORY" "${{ vars.WINGET_ID || 'Glutton.Glutton' }}" dist winget
       - uses: actions/upload-artifact@v6

@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Glutton: a free, open-source download manager for Windows, Mac and Linux</title>
-<meta name="description" content="Glutton is a free, open-source download manager and BitTorrent client for Windows, macOS and Linux. It splits each download across up to 128 self-tuning connections, and also handles magnets, torrents, Metalink, files inside remote zips and YouTube. No account, no telemetry.">
+<meta name="description" content="Glutton is a free, open-source download manager and BitTorrent client for Windows, macOS and Linux. It splits each download across up to 128 self-tuning connections, and also handles magnets, torrents, Metalink, files inside remote zips, and video from YouTube, Vimeo, Twitch and many more sites. No account, no telemetry.">
 <link rel="canonical" href="https://manuel4000.github.io/Glutton/">
 <link rel="icon" type="image/png" href="favicon.png">
 <link rel="apple-touch-icon" href="icon.png">
@@ -14,7 +14,7 @@
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="Glutton">
 <meta property="og:title" content="Glutton: a download manager with no table manners">
-<meta property="og:description" content="Free, open-source download manager for Windows, Mac and Linux. Up to 128 self-tuning connections per file, plus torrents, magnets, zip X-ray and YouTube.">
+<meta property="og:description" content="Free, open-source download manager for Windows, Mac and Linux. Up to 128 self-tuning connections per file, plus torrents, magnets, zip X-ray and video from many sites.">
 <meta property="og:url" content="https://manuel4000.github.io/Glutton/">
 <meta property="og:image" content="https://manuel4000.github.io/Glutton/social-preview.png">
 <meta property="og:image:width" content="1280">
@@ -31,7 +31,7 @@
       "@id": "https://manuel4000.github.io/Glutton/#app",
       "name": "Glutton",
       "alternateName": "Glutton download manager",
-      "description": "A free, open-source download manager and BitTorrent client for Windows, macOS and Linux. It splits each download across up to 128 connections that it tunes as it goes, and also handles magnet links, torrents, Metalink, single files inside remote zip archives, and YouTube videos.",
+      "description": "A free, open-source download manager and BitTorrent client for Windows, macOS and Linux. It splits each download across up to 128 connections that it tunes as it goes, and also handles magnet links, torrents, Metalink, single files inside remote zip archives, and video from YouTube and the many other sites yt-dlp reads, including HLS streams.",
       "url": "https://manuel4000.github.io/Glutton/",
       "applicationCategory": "UtilitiesApplication",
       "applicationSubCategory": "Download manager",
@@ -53,7 +53,8 @@
         "BitTorrent client with magnets, DHT, peer exchange, local discovery, web seeds and encryption",
         "Downloads single files from inside remote zip archives",
         "Finds mirrors and checksums automatically (Metalink, RFC 6249, RFC 9530)",
-        "YouTube videos, Shorts and playlists up to 8K",
+        "Video from YouTube, Vimeo, Twitch, SoundCloud and the many other sites yt-dlp reads, up to 8K",
+        "HLS (.m3u8) streams fetched many segments at a time, AES-128 decrypted, stragglers raced",
         "Browser extension for Chrome, Edge, Brave and Firefox",
         "Terminal mode and headless server mode"
       ],
@@ -75,7 +76,7 @@
         {
           "@type": "Question",
           "name": "What is Glutton?",
-          "acceptedAnswer": { "@type": "Answer", "text": "Glutton is a free, open-source (MIT) download manager and BitTorrent client for Windows, macOS and Linux, written in Go with no third-party dependencies. It speeds up downloads by splitting each file across up to 128 connections that it tunes automatically, and it also handles magnet links, torrents, Metalink, files inside remote zip archives and YouTube videos." }
+          "acceptedAnswer": { "@type": "Answer", "text": "Glutton is a free, open-source (MIT) download manager and BitTorrent client for Windows, macOS and Linux, written in Go with no third-party dependencies. It speeds up downloads by splitting each file across up to 128 connections that it tunes automatically, and it also handles magnet links, torrents, Metalink, files inside remote zip archives and video from YouTube and the many other sites yt-dlp reads." }
         },
         {
           "@type": "Question",
@@ -85,7 +86,7 @@
         {
           "@type": "Question",
           "name": "Does Glutton collect data or phone home?",
-          "acceptedAnswer": { "@type": "Answer", "text": "No. Glutton has no telemetry, no account and no update checks. It only contacts what you ask it to download and, once, the official release pages of its YouTube components. It listens only on your own computer and runs without administrator rights." }
+          "acceptedAnswer": { "@type": "Answer", "text": "No. Glutton has no telemetry, no account and no update checks. It only contacts what you ask it to download and, once, the official release pages of its video components. It listens only on your own computer and runs without administrator rights." }
         },
         {
           "@type": "Question",
@@ -99,8 +100,8 @@
         },
         {
           "@type": "Question",
-          "name": "Can Glutton download YouTube videos?",
-          "acceptedAnswer": { "@type": "Answer", "text": "Yes. Glutton downloads YouTube videos, Shorts and playlists up to 8K, or sound only as M4A or MP3. It installs yt-dlp, Deno and ffmpeg itself the first time and checks each against its published SHA-256. Videos that need a sign-in, such as age-restricted, private or members-only videos, are not supported." }
+          "name": "Can Glutton download YouTube and other videos?",
+          "acceptedAnswer": { "@type": "Answer", "text": "Yes. Glutton downloads video from YouTube, Vimeo, Twitch, SoundCloud, X and the many other sites yt-dlp reads, playlists too, up to 8K, or sound only as M4A or MP3. Videos that only come as HLS streams are fetched many segments at a time and joined into an MP4. It installs yt-dlp, Deno and ffmpeg itself the first time and checks each against its published SHA-256. Videos that need a sign-in, such as age-restricted, private or members-only videos, are not supported." }
         },
         {
           "@type": "Question",
@@ -302,7 +303,7 @@ footer a { color: var(--teeth); }
       <p class="lede">Glutton is a free, open-source download manager for Windows, Mac and Linux.
         It splits each file across up to 128 connections, keeps the fast ones, replaces the slow
         ones, and tunes itself as it goes. It also eats torrents, magnet links, single files from
-        inside remote zips, and YouTube.</p>
+        inside remote zips, and video from YouTube and the many other sites yt-dlp reads.</p>
       <div class="actions">
         <a class="btn" href="https://github.com/Manuel4000/Glutton/releases/latest">Download Glutton</a>
         <a href="https://github.com/Manuel4000/Glutton">See the source on GitHub</a>
@@ -363,7 +364,7 @@ footer a { color: var(--teeth); }
       <div><dt>Links</dt><dd>Adaptive connections that steal work, replace slow routes and remember each server.</dd></div>
       <div><dt>Torrents and magnets</dt><dd>A complete BitTorrent client written from scratch: trackers, DHT, peer exchange, local peers, web seeds and encryption, all at once.</dd></div>
       <div><dt>Zip X-ray</dt><dd>Reads a remote zip's table of contents in two tiny requests, then downloads only the files you pick.</dd></div>
-      <div><dt>YouTube</dt><dd>Videos, Shorts and playlists up to 8K, or sound only as M4A or MP3. The tools it needs install themselves.</dd></div>
+      <div><dt>Video sites</dt><dd>YouTube, Vimeo, Twitch, SoundCloud and many more, up to 8K. HLS streams are fetched 16 segments at a time and decrypted as they land. The tools it needs install themselves.</dd></div>
       <div><dt>Link grabber</dt><dd>Paste a web page and get every downloadable file on it, grouped by type, with sizes.</dd></div>
       <div><dt>Mirrors and checksums</dt><dd>Finds mirrors and checksums the server publishes, eats from all the mirrors, and verifies the file without being asked.</dd></div>
       <div><dt>Every network at once</dt><dd>Wi-Fi plus Ethernet, or plus your phone. Tick them in Settings and their speeds add up.</dd></div>
@@ -386,7 +387,7 @@ footer a { color: var(--teeth); }
           <tr><th>Connection count</th><td class="us">Found automatically, remembered per server</td><td>You set it</td><td>You set it</td><td>Adaptive</td></tr>
           <tr><th>BitTorrent</th><td class="us">Yes, with magnets, DHT and web seeds</td><td>No</td><td>Yes</td><td>No</td></tr>
           <tr><th>Files from inside remote zips</th><td class="us">Yes</td><td>No</td><td>No</td><td>No</td></tr>
-          <tr><th>YouTube</th><td class="us">Yes, any quality, playlists</td><td>Yes</td><td>No</td><td>No</td></tr>
+          <tr><th>Video sites</th><td class="us">Yes, via yt-dlp, any quality, playlists, HLS</td><td>Yes</td><td>No</td><td>No</td></tr>
           <tr><th>Price</th><td class="us">Free, MIT</td><td>Paid</td><td>Free, GPL</td><td>Free, MIT</td></tr>
         </tbody>
       </table>
@@ -426,10 +427,10 @@ glutton serve --listen 0.0.0.0:7171             # no window, for a home server</
     <h2 id="faq">Questions</h2>
     <div class="faq">
       <details><summary>Is Glutton free?</summary><p>Yes. It's open source under the MIT license, with no paid version, no account and no ads.</p></details>
-      <details><summary>Does it collect data or phone home?</summary><p>No telemetry, no account, no update checks. It only contacts what you ask it to download and, once, the official release pages of its YouTube components. It listens only on your own computer and runs without administrator rights.</p></details>
+      <details><summary>Does it collect data or phone home?</summary><p>No telemetry, no account, no update checks. It only contacts what you ask it to download and, once, the official release pages of its video components. It listens only on your own computer and runs without administrator rights.</p></details>
       <details><summary>Isn't 128 connections rude to servers?</summary><p>A little. But everything Glutton does is plain HTTP that servers already offer. When a server says stop with a 429 or 503, Glutton settles at exactly the number it was allowed and waits as long as it's told. If you'd rather be a guest than a glutton, choose the Nibble appetite.</p></details>
       <details><summary>Can it download torrents and magnet links?</summary><p>Yes. Its BitTorrent client handles magnets, HTTP and UDP trackers, the DHT, peer exchange, local peer discovery, web seeds and encryption, and lets you pick individual files.</p></details>
-      <details><summary>Can it download YouTube videos?</summary><p>Yes: videos, Shorts and playlists up to 8K, or sound only. It installs yt-dlp, Deno and ffmpeg itself and checks each against its published checksum. Videos that need a sign-in won't download.</p></details>
+      <details><summary>Can it download YouTube and other videos?</summary><p>Yes: YouTube, Vimeo, Twitch, SoundCloud, X and the many other sites yt-dlp reads, playlists too, up to 8K, or sound only. For any other page, Look for a video asks yt-dlp. It installs yt-dlp, Deno and ffmpeg itself and checks each against its published checksum. Videos that need a sign-in won't download.</p></details>
       <details><summary>Why does Windows SmartScreen warn about it?</summary><p>Until Glutton's releases are code-signed, Windows may say it protected your PC because it hasn't seen the file before. Choose More info, check that the app is Glutton, and choose Run anyway. Every release file has a SHA-256 checksum and a signed record of the GitHub build that made it.</p></details>
       <details><summary>Is this the Glutton that works with aria2?</summary><p>No. This Glutton has its own download engine and BitTorrent client, and is unrelated to the older aria2 web interface that shares the name.</p></details>
     </div>

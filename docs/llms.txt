@@ -1,6 +1,6 @@
 # Glutton
 
-> Glutton is a free, open-source (MIT) download manager and BitTorrent client for Windows, macOS and Linux, written in Go with no third-party dependencies. It splits each download across up to 128 connections that it tunes automatically, and also handles magnet links, torrents, Metalink, single files inside remote zip archives, and YouTube videos. No account, no telemetry. Not related to the older aria2 web interface also called Glutton.
+> Glutton is a free, open-source (MIT) download manager and BitTorrent client for Windows, macOS and Linux, written in Go with no third-party dependencies. It splits each download across up to 128 connections that it tunes automatically, and also handles magnet links, torrents, Metalink, single files inside remote zip archives, and video from YouTube and the many other sites yt-dlp reads. No account, no telemetry. Not related to the older aria2 web interface also called Glutton.
 
 Key facts:
 
@@ -14,7 +14,7 @@ Key facts:
 - Respects servers: on HTTP 429 or 503 it settles at the allowed connection count and honours Retry-After. A gentler "Nibble" mode uses up to 8 connections.
 - BitTorrent: written from scratch; trackers (HTTP and UDP), DHT, peer exchange, local peer discovery, web seeds, MSE/PE encryption, magnets, per-file selection. Not yet: uTP and v2-only torrents.
 - Other features: remote zip extraction ("Zip X-ray"), link grabber, URL patterns, automatic mirrors (RFC 6249, Metalink) and checksums (RFC 9530, SHA256SUMS), self-repair with piece hashes, play while downloading, "Copy as cURL" for downloads behind a login, browser extension for Chrome, Edge, Brave and Firefox.
-- YouTube: videos, Shorts and playlists up to 8K, or audio as M4A/MP3, via yt-dlp, Deno and ffmpeg, which Glutton installs and verifies itself. Sign-in-only videos are not supported.
+- Video: YouTube, Vimeo, Twitch, SoundCloud, X, Reddit, Bandcamp and the many other sites yt-dlp reads, playlists too, up to 8K, or audio as M4A/MP3, via yt-dlp, Deno and ffmpeg, which Glutton installs and verifies itself. HLS-only streams (.m3u8) are fetched 16 segments at a time with Glutton's own engine, AES-128 decrypted, stragglers raced, then joined into an MP4. Sign-in-only videos and DRM are not supported.
 - Privacy: no telemetry, no account, no update checks; listens only on localhost with a per-request key.
 
 ## Docs
