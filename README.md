@@ -57,14 +57,14 @@ Download Glutton for your computer from the [latest release](../../releases/late
 like any other app. It opens in its own window, and closing the window quits it. Anything
 unfinished carries on the next time you open it.
 
-- **Windows:** `Glutton-windows-amd64.exe` (`-arm64` for ARM PCs). Double-click it. The first
-  time, Windows SmartScreen may say it protected your PC, because the app isn't signed with a paid
-  certificate: choose **More info › Run anyway**. Pin it to the taskbar or Start to keep it handy.
-- **Mac:** `Glutton-macos.zip`. Unzip it and drag **Glutton** into Applications. The first time,
-  right-click it and choose **Open**, because it isn't notarised by Apple. If macOS says it is
-  damaged, run `xattr -cr /Applications/Glutton.app` once.
-- **Linux:** `glutton-linux-amd64` (or `-arm64`). Run `chmod +x glutton-linux-amd64` then open
-  it; it adds itself to your app menu the first time.
+| Your computer | Download | Then |
+|---|---|---|
+| Windows | `Glutton-…-Windows-x64.zip` (`ARM64` for ARM PCs) | Unzip it and open **Glutton.exe**. The first time, SmartScreen may say it protected your PC, because Glutton isn't signed with a paid certificate: choose **More info › Run anyway**. |
+| Mac | `Glutton-…-macOS.dmg` | Drag **Glutton** into Applications. The first time, right-click it and choose **Open**, because it isn't notarised by Apple. |
+| Ubuntu, Debian, Mint | `glutton_…_amd64.deb` | Open it to install, then find Glutton in your apps. |
+| Other Linux | `glutton-…-Linux-x64.tar.gz` | Unpack it and run `./glutton`; it adds itself to your app menu. |
+
+To make sure a download is the genuine one, see [Checking a download](SECURITY.md#checking-a-download).
 
 The window is drawn by Chrome, Edge, Brave or Chromium in app mode, with a private profile of its
 own: no tabs, no address bar, nothing shared with your everyday browsing. Every Windows 10 and 11
@@ -240,7 +240,7 @@ These are the best ideas from Surge, IDM, aria2 and TCP congestion control, comb
 
 The test server simulated a 64 MB/s line where each connection is capped at 4 MB/s (typical of real
 servers). 15% of connections landed on a 300 KB/s route and there was 40 ms of latency. The file
-was 400 MB, and every result was checked with SHA-256. You can run this yourself with `bench/`.
+was 400 MB, and every result was checked with SHA-256. You can run this yourself with `test/bench/`.
 
 | Method | Time | Speed | vs curl |
 |---|---:|---:|---:|
@@ -282,50 +282,55 @@ JavaScript extensions, not raw HTTP speed.
 Not included yet: FTP, scheduling and extracting videos from sites. For video sites,
 `yt-dlp --downloader aria2c` is the usual route.
 
+## Where Glutton keeps its files
+
+Glutton follows each system's conventions, and **Settings › About Glutton** lists these folders
+with a button to open each one.
+
+| | Windows | macOS | Linux |
+|---|---|---|---|
+| Settings, download list | `%AppData%\Glutton` | `~/Library/Application Support/Glutton` | `~/.config/glutton` |
+| YouTube components | `%LocalAppData%\Glutton\Components` | `~/Library/Application Support/Glutton/Components` | `~/.local/share/glutton/components` |
+| Window cache | `%LocalAppData%\Glutton\Window` | `~/Library/Caches/Glutton/Window` | `~/.cache/glutton/window` |
+| Logs | `%LocalAppData%\Glutton\Logs` | `~/Library/Logs/Glutton` | `~/.local/state/glutton` |
+
+Set `GLUTTON_HOME` to keep everything in one folder instead, for example on a USB stick.
+
+**Removing Glutton:** delete the program (or `sudo apt remove glutton`), then the folders above.
+
 ## Security
 
-The app listens only on `127.0.0.1` by default. Every API call needs a random key, stored in
-your config folder. Requests whose Host header isn't local are rejected, which blocks DNS-rebinding
-attacks. Only browser extensions get cross-origin access, and they still need the key. If you run
-`--listen 0.0.0.0` to use it from another device, the page asks for the key.
-
-Data lives in `%AppData%\Glutton` (Windows), `~/Library/Application Support/Glutton` (Mac) or
-`~/.config/Glutton` (Linux). Set `GLUTTON_HOME` to put it somewhere else.
+Glutton listens only on your own computer, needs a random key for every request, collects
+nothing, and installs components only from their official releases after checking their
+checksums. [SECURITY.md](SECURITY.md) has the details, how to check a download, and how to report
+a problem.
 
 ## Build from source
 
 You need Go 1.24 or newer. There are no third-party packages.
 
-For the Windows app, add `-H windowsgui` to the link flags (no console window); the icon is
-already in `rsrc_windows_*.syso`, made with `go run packaging/windows/winres/main.go`. For the Mac
-app, `packaging/macos/make-app.sh <binary> <folder> <version>` wraps a build into `Glutton.app`.
-
 ```
-git clone <this repository's URL> && cd glutton
-go build -ldflags="-s -w" -o glutton .
+go build -o glutton ./cmd/glutton
 go test -race ./...
-# benchmark
-go build -o testserver ./bench/testserver && ./testserver &
-python3 bench/bench.py ./glutton http://127.0.0.1:8099/test.bin <sha256>
+packaging/package.sh 2.4.0      # every download, into dist/
 ```
 
-To test torrents locally, `bench/btlab` runs a tracker (`btlab tracker`) and makes .torrent files
-(`btlab make -o x.torrent -tracker URL -webseed URL FILE`).
-
-Code map: `internal/torrent` is the BitTorrent engine (session.go = swarm, dht.go, tracker.go,
-mse.go, upnp.go). `internal/engine/download.go` holds the HTTP scheduler, controller and workers.
-`manager.go` handles the queue, persistence and per-host learning. `internal/server` holds the API
-and the embedded UI. `extension/` is the browser extension.
+[CONTRIBUTING.md](CONTRIBUTING.md) explains where everything is. To test torrents locally,
+`test/bench/btlab` runs a tracker and makes .torrent files; `test/bench/bench.py` is the speed
+benchmark against `test/bench/testserver`.
 
 ## Releasing
 
-Push a version tag and GitHub Actions does the rest: it runs the tests, builds the six programs
-and the extension zip, writes a `SHA256SUMS` file, and publishes the release.
+Add the version's changes to the top of [CHANGELOG.md](CHANGELOG.md), then push a version tag:
 
 ```
-git tag v2.0.1
-git push origin v2.0.1
+git tag v2.4.0
+git push origin v2.4.0
 ```
+
+GitHub Actions runs the tests, builds one download per system (the Mac one on a Mac, so it can be
+signed for local use and put in a disk image), records where each file was built, and publishes
+the release with a "which file do I need?" table and the changelog.
 
 Every push and pull request runs the tests on Linux, macOS and Windows.
 

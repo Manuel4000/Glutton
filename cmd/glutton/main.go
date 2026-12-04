@@ -28,7 +28,7 @@ import (
 )
 
 // version is set at release time with -ldflags "-X main.version=…".
-var version = "2.3.0"
+var version = "2.4.0"
 
 const usage = `Glutton %s — fast, adaptive downloads
 
@@ -119,27 +119,6 @@ func fixPath() {
 	os.Setenv("PATH", path)
 }
 
-func dataDir() string {
-	if d := os.Getenv("GLUTTON_HOME"); d != "" {
-		return d
-	}
-	base, err := os.UserConfigDir()
-	if err != nil {
-		base, _ = os.UserHomeDir()
-	}
-	dir := filepath.Join(base, "Glutton")
-	// Carry data over from Velox (Glutton's earlier name), but only a folder that really is ours:
-	// another program could also be called Velox.
-	if _, err := os.Stat(dir); os.IsNotExist(err) {
-		old := filepath.Join(base, "Velox")
-		if b, err := os.ReadFile(filepath.Join(old, "settings.json")); err == nil &&
-			strings.Contains(string(b), `"downloadDir"`) && strings.Contains(string(b), `"initConns"`) {
-			os.Rename(old, dir)
-		}
-	}
-	return dir
-}
-
 // ---------- app mode ----------
 
 const (
@@ -156,7 +135,7 @@ func logf(format string, a ...any) {
 }
 
 func openLog() {
-	dir := dataDir()
+	dir := dirs().Logs
 	os.MkdirAll(dir, 0o755)
 	p := filepath.Join(dir, "glutton.log")
 	if fi, err := os.Stat(p); err == nil && fi.Size() > 2<<20 {
@@ -183,7 +162,7 @@ func runApp(listen string, mode int, links []string) {
 		if isGlutton(listen) { // already running: just show it
 			logf("Glutton is already running at %s", base)
 			if mode != modeServer {
-				if _, err := openAppWindow(page, filepath.Join(dataDir(), "window")); err != nil {
+				if _, err := openAppWindow(page, dirs().Window); err != nil {
 					openBrowser(page)
 				}
 			}
@@ -193,8 +172,13 @@ func runApp(listen string, mode int, links []string) {
 		fmt.Fprintln(os.Stderr, "glutton: cannot listen on", listen+":", err)
 		os.Exit(1)
 	}
-	mgr := engine.NewManager(dataDir(), true)
-	srv := server.New(mgr, dataDir(), listen)
+	d := dirs()
+	mgr := engine.NewManager(d.Data, true)
+	mgr.SetFolders(d.Components, d.Logs)
+	srv := server.New(mgr, d.Data, listen)
+	srv.About = server.About{Version: version, Folders: []server.Folder{
+		{Name: "Settings and download list", Path: d.Data}, {Name: "YouTube components", Path: d.Components},
+		{Name: "Window cache", Path: d.Window}, {Name: "Logs", Path: d.Logs}}}
 	go func() {
 		if err := http.Serve(ln, srv); err != nil {
 			logf("glutton: %v", err)
@@ -205,7 +189,7 @@ func runApp(listen string, mode int, links []string) {
 	case modeWindow:
 		logf("Glutton %s started at %s", version, base)
 		installDesktopEntry()
-		win, err := openAppWindow(page, filepath.Join(dataDir(), "window"))
+		win, err := openAppWindow(page, dirs().Window)
 		if err != nil {
 			logf("No app window (%v) — opening a browser tab instead", err)
 			openBrowser(page)
@@ -213,7 +197,7 @@ func runApp(listen string, mode int, links []string) {
 		go windowLife(win, quit, srv.Pages)
 	case modeServerOpen:
 		fmt.Printf("Glutton %s running at %s  (Ctrl+C to quit)\n", version, base)
-		if _, err := openAppWindow(page, filepath.Join(dataDir(), "window")); err != nil {
+		if _, err := openAppWindow(page, dirs().Window); err != nil {
 			openBrowser(page)
 		}
 	default:
@@ -377,6 +361,7 @@ func runGet(args []string) int {
 	o.URLs = urls
 
 	mgr := engine.NewManager(dataDir(), false)
+	mgr.SetFolders(dirs().Components, dirs().Logs)
 	key := sha1.Sum([]byte(strings.Join(o.URLs, "\n") + "|" + o.Filename + "|" + o.Dir))
 	resumeDir := filepath.Join(dataDir(), "resume")
 	os.MkdirAll(resumeDir, 0o755)
@@ -567,6 +552,7 @@ func runPeek(args []string) int {
 		return 2
 	}
 	mgr := engine.NewManager(dataDir(), false)
+	mgr.SetFolders(dirs().Components, dirs().Logs)
 	if len(args) == 1 {
 		l, err := mgr.ListZip(context.Background(), args[0], nil)
 		if err != nil {

@@ -368,6 +368,11 @@ dialog::backdrop { background: rgba(10, 11, 10, .55); }
 .helper .st { grid-column: 1; font-size: var(--s1); }
 .helper .st.ok { color: var(--ok); } .helper .st.no { color: var(--danger); }
 .helper .btn { grid-column: 2; grid-row: 1 / span 3; }
+.folder { grid-column: 1 / -1; display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 2px 14px; align-items: center; padding: 8px 0; border-top: 1px solid var(--rule); }
+.folder:first-child { border-top: 0; }
+.folder b { font-size: var(--s2); font-weight: 600; }
+.folder code { grid-column: 1; font: 12px/1.4 ui-monospace, "SF Mono", Menlo, Consolas, monospace; color: var(--text-2); overflow-wrap: anywhere; }
+.folder .btn { grid-column: 2; grid-row: 1 / span 2; }
 .f-thumb { width: 150px; aspect-ratio: 16 / 9; object-fit: cover; border-radius: 6px; border: 1.25px solid var(--text); flex: none; }
 @media (max-width: 860px) { .f-thumb { width: 100%; max-width: 320px; } .q-head { grid-template-columns: minmax(0, 1fr) auto; } .q-thumb { grid-column: 1 / -1; width: 100%; } .q-row { grid-template-columns: 18px 64px minmax(0, 1fr) auto; gap: 4px 8px; } .q-row .ql { font-size: var(--s3); } .q-row .qd, .q-row .qs { font-size: var(--s1); } }
 .cat-chips { display: flex; flex-wrap: wrap; gap: 6px; }
@@ -554,6 +559,12 @@ dialog::backdrop { background: rgba(10, 11, 10, .55); }
         <h4>Browser &amp; identity</h4>
         <div class="field full"><label for="sToken">Browser extension key</label><div class="tokenbox"><input type="text" id="sToken" readonly><button type="button" class="btn" id="copyToken">Copy</button></div></div>
         <div class="field full"><label for="sUA">Browser identity (User-Agent)</label><input type="text" id="sUA" spellcheck="false"></div>
+      </div>
+      <div class="set-sec">
+        <h4>About Glutton</h4>
+        <p class="note" id="aboutLine"></p>
+        <div id="foldersBox" class="full" style="display:grid;grid-template-columns:1fr"></div>
+        <p class="note">Glutton writes only to your download folder and these folders. To remove it completely, delete the program and then these folders.</p>
       </div>
     </div>
     <div class="dlg-foot"><button type="button" class="btn ghost" id="forget">Forget learned sites</button><button class="btn gold" value="save">Save</button></div>
@@ -1594,7 +1605,7 @@ async function openSettings() {
     $("sDir").value = s.downloadDir; $("sActive").value = s.maxActive; $("sMax").value = s.maxConns || ""; $("sInit").value = s.initConns || "";
     $("sLimit").value = rateStr(s.globalLimit); $("sUA").value = s.userAgent; $("sLearn").checked = s.learn; $("sToken").value = TOKEN;
     $("sGreed").value = s.greed || "greedy"; $("sUp").value = rateStr(s.uploadLimit); $("sRatio").value = s.seedRatio || "";
-    $("sQuality").value = s.videoQuality || "auto"; renderHelpers();
+    $("sQuality").value = s.videoQuality || "auto"; renderHelpers(); renderAbout();
     $("sEnc").value = s.encryption || "prefer"; $("sUPnP").checked = !!s.upnp; $("sHunt").checked = !!s.hunt; $("sDedup").checked = !!s.dedup; $("sExtract").checked = !!s.autoExtract;
     const bt = lastStats.bt;
     $("btInfo").textContent = bt ? `Listening on port ${bt.port}${bt.extIP ? ` at ${bt.extIP}` : ""}. Router: ${bt.upnp}. DHT: ${bt.dhtNodes} nodes. Local network discovery: ${bt.lsd || "off"}. Port, encryption and router changes apply after a restart.` : "The torrent engine starts with your first torrent. Encryption and router changes apply after a restart.";
@@ -1620,6 +1631,17 @@ function renderHelpers() {
   $("installAll").hidden = !(lastStats.tools || []).some((t) => !t.path && t.canFetch && !t.fetching);
 }
 $("installAll").addEventListener("click", () => getHelpers());
+async function renderAbout() {
+  try {
+    const a = await api("GET", "/api/about"), box = $("foldersBox"); box.replaceChildren();
+    $("aboutLine").textContent = `Version ${a.version}. MIT License. No account, no tracking, no update checks.`;
+    for (const { name, path } of a.folders || []) {
+      const row = el("div", "folder"), b = el("button", "btn", "Open"); b.type = "button";
+      b.onclick = async () => { try { await api("POST", "/api/folders/open", { name }); } catch (e) { toast(e.message); } };
+      row.append(el("b", "", name), el("code", "", path), b); box.append(row);
+    }
+  } catch (e) {}
+}
 let report = "";
 $("checkTools").addEventListener("click", async () => {
   const out = $("checkOut"); out.hidden = false; out.textContent = "Running each component…";

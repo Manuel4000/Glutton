@@ -252,12 +252,12 @@ func fakeYtDlp(t *testing.T, dataDir string, info *ytInfo) {
 	b, _ := json.Marshal(info)
 	jf := filepath.Join(dataDir, "info.json")
 	os.WriteFile(jf, b, 0o644)
-	os.MkdirAll(filepath.Join(dataDir, "tools"), 0o755)
+	os.MkdirAll(filepath.Join(dataDir, "components"), 0o755)
 	script := "#!/bin/sh\ncat '" + jf + "'\n"
-	if err := os.WriteFile(filepath.Join(dataDir, "tools", "yt-dlp"), []byte(script), 0o755); err != nil {
+	if err := os.WriteFile(filepath.Join(dataDir, "components", "yt-dlp"), []byte(script), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	os.WriteFile(filepath.Join(dataDir, "tools", "deno"), []byte("#!/bin/sh\necho deno 2.6.0\n"), 0o755)
+	os.WriteFile(filepath.Join(dataDir, "components", "deno"), []byte("#!/bin/sh\necho deno 2.6.0\n"), 0o755)
 }
 
 // noInternet points every component download at a server that isn't there.

@@ -301,8 +301,8 @@ func (m *Manager) ytdlp(ctx context.Context, page string, playlist, fresh bool) 
 			return nil, ctx.Err()
 		}
 		if m.dataDir != "" {
-			os.MkdirAll(m.toolsDir(), 0o755)
-			os.WriteFile(filepath.Join(m.toolsDir(), "last-error.txt"), []byte(fmt.Sprintf("%s\n%s %s\n%v\n\n%s", time.Now().Format(time.RFC3339), bin, strings.Join(args, " "), err, stderr)), 0o644)
+			os.MkdirAll(m.logsDir(), 0o755)
+			os.WriteFile(filepath.Join(m.logsDir(), "yt-dlp-last-error.txt"), []byte(fmt.Sprintf("%s\n%s %s\n%v\n\n%s", time.Now().Format(time.RFC3339), bin, strings.Join(args, " "), err, stderr)), 0o644)
 		}
 		return nil, ytError(stderr, err)
 	}

@@ -33,6 +33,21 @@ var indexHTML string
 //go:embed ui/mascot.jpg ui/icon.png ui/favicon.png
 var assets embed.FS
 
+// Icon is Glutton's 192-pixel app icon.
+func Icon() []byte { b, _ := assets.ReadFile("ui/icon.png"); return b }
+
+// About is what Settings › About Glutton shows.
+type About struct {
+	Version string   `json:"version"`
+	Folders []Folder `json:"folders"`
+}
+
+// Folder is one place Glutton keeps files.
+type Folder struct {
+	Name string `json:"name"`
+	Path string `json:"path"`
+}
+
 // LoadToken returns the persistent API token, creating it on first use.
 func LoadToken(dataDir string) string {
 	p := filepath.Join(dataDir, "token")
@@ -54,6 +69,7 @@ type Server struct {
 	port     string
 	mux      *http.ServeMux
 	pages    atomic.Int32 // Glutton pages open right now (for quitting when the window closes)
+	About    About
 }
 
 // Pages reports how many Glutton pages are open.
@@ -97,6 +113,29 @@ func New(mgr *engine.Manager, dataDir, listen string) *Server {
 	mux.HandleFunc("GET /api/video", s.auth(s.videoInfo))
 	mux.HandleFunc("GET /api/tools", s.auth(func(w http.ResponseWriter, r *http.Request) { writeJSON(w, 200, s.mgr.Tools()) }))
 	mux.HandleFunc("POST /api/tools/fetch", s.auth(s.fetchTools))
+	mux.HandleFunc("GET /api/about", s.auth(func(w http.ResponseWriter, r *http.Request) { writeJSON(w, 200, s.About) }))
+	mux.HandleFunc("POST /api/folders/open", s.auth(func(w http.ResponseWriter, r *http.Request) {
+		var req struct {
+			Name string `json:"name"`
+		}
+		json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<12)).Decode(&req)
+		dir := "" // only Glutton's own folders, never a path from the page
+		for _, f := range s.About.Folders {
+			if f.Name == req.Name {
+				dir = f.Path
+			}
+		}
+		if dir == "" {
+			writeJSON(w, 404, map[string]string{"error": "unknown folder"})
+			return
+		}
+		os.MkdirAll(dir, 0o755)
+		if err := openPath(dir, false); err != nil {
+			writeJSON(w, 500, map[string]string{"error": err.Error()})
+			return
+		}
+		writeJSON(w, 200, map[string]bool{"ok": true})
+	}))
 	mux.HandleFunc("GET /api/tools/check", s.auth(func(w http.ResponseWriter, r *http.Request) {
 		checks, last := s.mgr.CheckTools(r.Context())
 		writeJSON(w, 200, map[string]any{"checks": checks, "lastError": last, "os": runtime.GOOS + "/" + runtime.GOARCH})

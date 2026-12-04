@@ -168,7 +168,7 @@ func toolHint(name string) string {
 // --js-runtimes deno:PATH on Windows, because of the colon).
 func (m *Manager) toolEnv() []string {
 	env := os.Environ()
-	if m.dataDir == "" {
+	if m.dataDir == "" && m.componentsDir == "" {
 		return env
 	}
 	dir := m.toolsDir()
@@ -193,7 +193,25 @@ type toolState struct {
 	nodeAt   time.Time
 }
 
-func (m *Manager) toolsDir() string { return filepath.Join(m.dataDir, "tools") }
+func (m *Manager) toolsDir() string {
+	if m.componentsDir != "" {
+		return m.componentsDir
+	}
+	return filepath.Join(m.dataDir, "components")
+}
+
+func (m *Manager) logsDir() string {
+	if m.logDir != "" {
+		return m.logDir
+	}
+	return m.dataDir
+}
+
+// SetFolders says where downloaded components and logs go (by default, inside the data folder).
+func (m *Manager) SetFolders(components, logs string) {
+	m.componentsDir, m.logDir = components, logs
+	m.forgetToolCache()
+}
 
 // GLUTTON_COMPONENTS_MIRROR points component downloads at a mirror with the same layout
 // (<mirror>/yt-dlp/, /deno/, /ffmpeg/, /riedl/…), for offline networks and testing.
@@ -220,7 +238,7 @@ func (m *Manager) toolLocate(name string) (string, string) {
 		return splitFrom(p)
 	}
 	path, from := "", ""
-	if p := filepath.Join(m.toolsDir(), exe(name)); m.dataDir != "" && fileExists(p) {
+	if p := filepath.Join(m.toolsDir(), exe(name)); (m.dataDir != "" || m.componentsDir != "") && fileExists(p) {
 		path, from = p, "glutton"
 	} else if p, err := exec.LookPath(name); err == nil {
 		if abs, err := filepath.Abs(p); err == nil {
@@ -634,7 +652,7 @@ func (m *Manager) CheckTools(ctx context.Context) ([]ToolCheck, string) {
 		}
 		out = append(out, c)
 	}
-	last, _ := os.ReadFile(filepath.Join(m.toolsDir(), "last-error.txt"))
+	last, _ := os.ReadFile(filepath.Join(m.logsDir(), "yt-dlp-last-error.txt"))
 	return out, string(last)
 }
 

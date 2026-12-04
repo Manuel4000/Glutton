@@ -6,7 +6,6 @@ package main
 // Without one, Glutton falls back to a tab in the default browser.
 
 import (
-	_ "embed"
 	"fmt"
 	"os"
 	"os/exec"
@@ -14,6 +13,8 @@ import (
 	"runtime"
 	"strings"
 	"time"
+
+	"glutton/internal/server"
 )
 
 // appBrowsers lists where Chromium-family browsers live, most preferred first.
@@ -99,9 +100,6 @@ func openAppWindow(url, profile string) (*exec.Cmd, error) {
 	return cmd, nil
 }
 
-//go:embed internal/server/ui/icon.png
-var iconPNG []byte
-
 // installDesktopEntry adds Glutton to the Linux app menu (once, and again if the program moved).
 func installDesktopEntry() {
 	if runtime.GOOS != "linux" {
@@ -112,8 +110,8 @@ func installDesktopEntry() {
 		return
 	}
 	exe, _ = filepath.EvalSymlinks(exe)
-	if strings.Contains(exe, "go-build") {
-		return // `go run`: not a real install
+	if strings.Contains(exe, "go-build") || strings.HasPrefix(exe, "/usr/") || strings.HasPrefix(exe, "/opt/") {
+		return // `go run`, or installed by a package that brings its own menu entry
 	}
 	home, err := os.UserHomeDir()
 	if err != nil {
@@ -141,7 +139,7 @@ StartupWMClass=Glutton
 		return
 	}
 	os.MkdirAll(filepath.Dir(icon), 0o755)
-	os.WriteFile(icon, iconPNG, 0o644)
+	os.WriteFile(icon, server.Icon(), 0o644)
 	os.MkdirAll(filepath.Dir(desk), 0o755)
 	os.WriteFile(desk, []byte(entry), 0o644)
 }

@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=Glutton
+GenericName=Download manager
+Comment=Downloads links, YouTube videos and torrents as fast as your line allows
+Exec=glutton open %U
+Icon=glutton
+Terminal=false
+Categories=Network;FileTransfer;
+MimeType=x-scheme-handler/magnet;application/x-bittorrent;
+StartupWMClass=Glutton

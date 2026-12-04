@@ -100,7 +100,9 @@ type Manager struct {
 	ephemera bool // no data dir: persist nothing
 	keepList bool // persist the download list (app mode)
 
-	tools toolState // yt-dlp, Deno, ffmpeg
+	tools         toolState // yt-dlp, Deno, ffmpeg
+	componentsDir string
+	logDir        string
 }
 
 // NewClient builds a transport tuned for many parallel ranged transfers.
