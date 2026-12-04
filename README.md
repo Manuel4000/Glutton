@@ -326,7 +326,8 @@ benchmark against `test/bench/testserver`.
 
 ## Releasing
 
-Add the version's changes to the top of [CHANGELOG.md](CHANGELOG.md), then push a version tag:
+Add the version's changes to the top of [CHANGELOG.md](CHANGELOG.md), then either open
+**Actions › Release › Run workflow** on GitHub and type the version, or push a version tag:
 
 ```
 git tag v2.5.0
