@@ -23,7 +23,7 @@ has to swallow the parts you want.
 
 It's the reason servers have rate limits. It respects them anyway: getting banned is slower.
 
-Links, YouTube, magnets, torrents, Metalinks and the insides of zip files. One small program,
+Links, magnets, torrents, Metalinks, the insides of zip files and YouTube. One small program,
 zero dependencies, and it shows you every bite.
 
 **[Download it for Windows, Mac or Linux](../../releases/latest)** &nbsp;·&nbsp;
@@ -51,7 +51,7 @@ You can watch all of it happen: the chunk map shows every byte being eaten, and 
 
 <p>
   <img src="docs/glutton-dark.png" width="49%" alt="Glutton in dark mode">
-  <img src="docs/youtube.png" width="49%" alt="A YouTube download, with video and sound streams eaten side by side">
+  <img src="docs/link-grabber.png" width="49%" alt="The link grabber listing every file on a page, grouped by type">
 </p>
 
 ## Benchmarks
@@ -104,7 +104,6 @@ There are three settings, under the mascot. The default is the one you'd expect.
 | | What it does | Built on |
 |---|---|---|
 | **Links** | Splits across adaptive connections, steals work, replaces slow routes, learns each server. | HTTP ranges, `If-Range` |
-| **YouTube** | Video, Shorts and playlists, up to 8K. Video and sound are separate streams, so it eats both at once in 10 MB bites (YouTube throttles bigger ones) and joins them without re-encoding. | yt-dlp, Deno, ffmpeg (installed for you) |
 | **Torrents & magnets** | A complete BitTorrent client, written from scratch: trackers, DHT, peer exchange, your local network and web seeds, all at once. | BEP 3, 5, 6, 9, 10, 11, 14, 15, 19, 47 |
 | **Zip X-ray** | Reads a remote zip's table of contents in two tiny requests. Pick files; only their bytes are downloaded. | The ZIP central directory |
 | **Link grabber** | Paste a web page: every downloadable file on it, grouped by type, with sizes. | Page parsing, parallel HEAD |
@@ -116,8 +115,7 @@ There are three settings, under the mascot. The default is the one you'd expect.
 | **Play while eating** | Play a video while it downloads. Seek anywhere, and a connection opens exactly there. | Range-serving player + engine priority |
 | **Already ate that** | A file whose checksum matches one you already have is reused instantly. | SHA-256 index, hard links |
 | **Copy as cURL** | Paste a request copied from your browser's DevTools, and downloads that need your login just work. | bash and cmd formats |
-
-![The link grabber listing every file on a page, grouped by type](docs/link-grabber.png)
+| **YouTube** | Video, Shorts and playlists, up to 8K. Video and sound are separate streams, so it eats both at once in 10 MB bites (YouTube throttles bigger ones) and joins them without re-encoding. | yt-dlp, Deno, ffmpeg (installed for you) |
 
 ## How the greed works
 
@@ -230,8 +228,8 @@ ask it to download, and, once, the official release pages of its YouTube compone
 | Connection count | Found automatically, remembered per server | Adaptive | You set it | You set it |
 | Mirrors | Yes, with failover | Yes | No | Yes (Metalink) |
 | BitTorrent | Yes: magnets, DHT, PEX, LSD, web seeds, encryption | No | No | Yes |
-| YouTube | Yes, any quality, playlists | No | Yes | No |
 | Peek inside remote zips | Yes | No | No | No |
+| YouTube | Yes, any quality, playlists | No | Yes | No |
 | Price | Free, MIT | Free, MIT | Paid | Free, GPL |
 
 ## Get it
@@ -274,7 +272,15 @@ Paste a link and press Enter. That's it. The rest is for when you want more.
   the extension's popup. Downloads then go to Glutton, and right-clicking any link offers
   **Download with Glutton**. If Glutton isn't running, your browser downloads normally.
 
+### Torrents
+
+Paste a magnet link, drop a `.torrent` on the window, or paste a link to one. Multi-file torrents
+let you tick only the files you want. In Settings, **Open magnet links with Glutton** sends your
+browser's magnet links here; they wait for you to press Download.
+
 ### YouTube
+
+![A YouTube download, with video and sound streams eaten side by side](docs/youtube.png)
 
 Press **Download** for the best quality that plays everywhere: H.264 with AAC sound in an MP4, up
 to 1080p. **Choose quality** lists every resolution YouTube has, with sizes (4K and up come as
@@ -291,23 +297,17 @@ against its published SHA-256 before use. Settings › YouTube components can up
 check that each one runs and give you a report. If YouTube changes something, Glutton updates its
 copy of yt-dlp and tries again. Offline network? Set `GLUTTON_COMPONENTS_MIRROR`.
 
-### Torrents
-
-Paste a magnet link, drop a `.torrent` on the window, or paste a link to one. Multi-file torrents
-let you tick only the files you want. In Settings, **Open magnet links with Glutton** sends your
-browser's magnet links here; they wait for you to press Download.
-
 ### Terminal
 
 ```
 glutton https://example.com/big.iso                    # download here, with a progress bar
 glutton "magnet:?xt=urn:btih:…"                         # torrents too
-glutton https://youtu.be/… --quality 720               # YouTube: auto, best, 2160…360, audio, mp3
 glutton <url> -c 16 -o name.iso -d ~/Desktop           # at most 16 connections, a name, a folder
 glutton <url> -m https://mirror2/big.iso               # add mirrors
 glutton <url> --checksum sha256:9f86d08…               # verify when finished
 glutton <url> --seq                                    # in order, to play while it downloads
 glutton <url> --limit 5M                               # cap the speed, if you must
+glutton https://youtu.be/… --quality 720               # YouTube: auto, best, 2160…360, audio, mp3
 glutton peek https://example.com/big.zip docs/a.pdf    # pull one file out of a remote zip
 glutton grab https://example.com/downloads/            # list every file linked from a page
 glutton add <url>                                      # hand a link to the running app
