@@ -15,6 +15,7 @@ import (
 	"fmt"
 	"hash"
 	"io"
+	"math"
 	"net"
 	"net/http"
 	"net/netip"
@@ -479,8 +480,15 @@ type dohAnswer struct {
 	} `json:"Answer"`
 }
 
-func dohLookup(ctx context.Context, hc *http.Client, endpoint, host string) []netip.Addr {
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, endpoint+"?name="+url.QueryEscape(host)+"&type=A", nil)
+// dohLookup asks a DNS-over-HTTPS resolver for host's A (qtype 1) or AAAA
+// (qtype 28) records. With ecs set, the resolver is asked to answer as it
+// would for someone in that subnet (EDNS Client Subnet, RFC 7871).
+func dohLookup(ctx context.Context, hc *http.Client, endpoint, host string, qtype int, ecs string) []netip.Addr {
+	q := endpoint + "?name=" + url.QueryEscape(host) + "&type=" + strconv.Itoa(qtype)
+	if ecs != "" {
+		q += "&edns_client_subnet=" + url.QueryEscape(ecs)
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, q, nil)
 	if err != nil {
 		return nil
 	}
@@ -496,7 +504,7 @@ func dohLookup(ctx context.Context, hc *http.Client, endpoint, host string) []ne
 	}
 	var out []netip.Addr
 	for _, r := range a.Answer {
-		if r.Type == 1 {
+		if r.Type == qtype {
 			if ip, err := netip.ParseAddr(r.Data); err == nil {
 				out = append(out, ip)
 			}
@@ -505,12 +513,46 @@ func dohLookup(ctx context.Context, hc *http.Client, endpoint, host string) []ne
 	return out
 }
 
-// HuntEdges asks the system resolver plus two public DoH resolvers for host's
-// addresses; different resolvers often return different CDN edges.
-func (sp *ipSpreader) HuntEdges(ctx context.Context, hc *http.Client, host string) (total int, bySource map[string]int) {
-	bySource = map[string]int{}
+// elsewhere are address blocks of cloud regions on five continents (AWS:
+// N. Virginia, Oregon, Frankfurt, London, Tokyo, Singapore, Sydney, São Paulo,
+// Mumbai). Geo-DNS CDNs answer each with the edges they'd give someone there.
+var elsewhere = []string{"3.80.0.0/24", "34.208.0.0/24", "3.120.0.0/24", "3.8.0.0/24", "13.112.0.0/24",
+	"13.228.0.0/24", "13.236.0.0/24", "18.228.0.0/24", "13.232.0.0/24"}
+
+var (
+	dohCloudflare = "https://cloudflare-dns.com/dns-query"
+	dohGoogle     = "https://dns.google/resolve" // honours edns_client_subnet; Cloudflare deliberately doesn't
+)
+
+// HuntResult is what the edge hunt found.
+type HuntResult struct {
+	Total     int
+	BySource  map[string]int
+	Answering int           // addresses that accepted a connection
+	Fastest   time.Duration // best connect time
+	Slowest   time.Duration
+}
+
+// hasIPv6 reports whether this computer has a route to the IPv6 internet.
+// Connecting a UDP socket sends nothing; it only asks the OS for a route.
+func hasIPv6() bool {
+	c, err := net.Dial("udp6", "[2001:4860:4860::8888]:53")
+	if err != nil {
+		return false
+	}
+	c.Close()
+	return true
+}
+
+// HuntEdges collects every address host's CDN will admit to. It asks the
+// system resolver, Cloudflare and Google; asks Google again as if from cloud
+// regions around the world; adds IPv6 addresses when there's an IPv6 route;
+// then times a TCP handshake to each one, drops the ones that don't answer,
+// and remembers the times so new connections favour close, quick edges.
+func (sp *ipSpreader) HuntEdges(ctx context.Context, hc *http.Client, host, port string) HuntResult {
+	bySource := map[string]int{}
 	if _, err := netip.ParseAddr(host); err == nil || host == "localhost" {
-		return 1, bySource
+		return HuntResult{Total: 1, BySource: bySource}
 	}
 	seen := map[netip.Addr]bool{}
 	var all []netip.Addr
@@ -524,33 +566,98 @@ func (sp *ipSpreader) HuntEdges(ctx context.Context, hc *http.Client, host strin
 			}
 		}
 	}
+	v6 := hasIPv6()
 	sys, _ := net.DefaultResolver.LookupNetIP(ctx, "ip", host)
+	if !v6 {
+		sys = slicesFilter(sys, func(ip netip.Addr) bool { return ip.Unmap().Is4() })
+	}
 	add("system DNS", sys)
+	type query struct {
+		src, ep string
+		qtype   int
+		ecs     string
+	}
+	cf, gg := dohCloudflare, dohGoogle
+	qs := []query{{"Cloudflare", cf, 1, ""}, {"Google", gg, 1, ""}}
+	if v6 {
+		qs = append(qs, query{"IPv6", cf, 28, ""}, query{"IPv6", gg, 28, ""})
+	}
+	for _, sub := range elsewhere {
+		qs = append(qs, query{"other regions", gg, 1, sub})
+	}
 	var mu sync.Mutex
 	var wg sync.WaitGroup
-	for name, ep := range map[string]string{"Cloudflare": "https://cloudflare-dns.com/dns-query", "Google": "https://dns.google/resolve"} {
+	for _, q := range qs {
 		wg.Add(1)
-		go func(name, ep string) {
+		go func(q query) {
 			defer wg.Done()
 			c, cancel := context.WithTimeout(ctx, 4*time.Second)
 			defer cancel()
-			ips := dohLookup(c, hc, ep, host)
+			ips := dohLookup(c, hc, q.ep, host, q.qtype, q.ecs)
 			mu.Lock()
-			add(name, ips)
+			add(q.src, ips)
 			mu.Unlock()
-		}(name, ep)
+		}(q)
 	}
 	wg.Wait()
 	if len(all) == 0 {
-		return 0, bySource
+		return HuntResult{BySource: bySource}
+	}
+	res := HuntResult{Total: len(all), BySource: bySource}
+	if len(all) > 96 {
+		all = all[:96]
+	}
+	// Time a handshake to each address, a few dozen at a time.
+	rtt := map[netip.Addr]time.Duration{}
+	sem := make(chan struct{}, 24)
+	d := net.Dialer{Timeout: 1500 * time.Millisecond}
+	for _, ip := range all {
+		wg.Add(1)
+		go func(ip netip.Addr) {
+			defer wg.Done()
+			sem <- struct{}{}
+			defer func() { <-sem }()
+			t0 := time.Now()
+			c, err := d.DialContext(ctx, "tcp", net.JoinHostPort(ip.String(), port))
+			if err != nil {
+				return
+			}
+			took := time.Since(t0)
+			c.Close()
+			mu.Lock()
+			rtt[ip] = took
+			mu.Unlock()
+		}(ip)
+	}
+	wg.Wait()
+	if len(rtt) > 0 { // keep the ones that answered, quickest first
+		alive := all[:0]
+		for _, ip := range all {
+			if _, ok := rtt[ip]; ok {
+				alive = append(alive, ip)
+			}
+		}
+		all = alive
+		sort.SliceStable(all, func(i, j int) bool { return rtt[all[i]] < rtt[all[j]] })
+		res.Answering, res.Fastest, res.Slowest = len(all), rtt[all[0]], rtt[all[len(all)-1]]
 	}
 	sp.mu.Lock()
 	if sp.cache == nil {
 		sp.cache = map[string]*spreadEntry{}
 	}
-	sp.cache[host] = &spreadEntry{ips: all, at: time.Now().Add(25 * time.Minute)} // keep for 30 min
+	sp.cache[host] = &spreadEntry{ips: all, rtt: rtt, at: time.Now().Add(25 * time.Minute)} // keep for 30 min
 	sp.mu.Unlock()
-	return len(all), bySource
+	return res
+}
+
+func slicesFilter[T any](s []T, keep func(T) bool) []T {
+	var out []T
+	for _, x := range s {
+		if keep(x) {
+			out = append(out, x)
+		}
+	}
+	return out
 }
 
 // ---------- per-address speed tracking ----------
@@ -660,9 +767,15 @@ func (sp *ipSpreader) pickIP(host string, ips []netip.Addr, skip map[netip.Addr]
 	}
 	e := sp.cache[host]
 	start := 0
+	var best0 time.Duration
 	if e != nil {
 		start = int(e.n)
 		e.n++
+		for _, d := range e.rtt {
+			if best0 == 0 || d < best0 {
+				best0 = d
+			}
+		}
 	}
 	for k := range ips {
 		ip := ips[(start+k)%len(ips)]
@@ -670,6 +783,13 @@ func (sp *ipSpreader) pickIP(host string, ips []netip.Addr, skip map[netip.Addr]
 			continue
 		}
 		rate, active := maxRate*1.15, 0.0
+		if e != nil && best0 > 0 {
+			// Untried: expect speed in proportion to how quickly it answered
+			// (a TCP window's worth per round trip), never below a quarter.
+			if r, ok := e.rtt[ip]; ok && r > 0 {
+				rate *= math.Max(0.25, math.Min(1, float64(best0+2*time.Millisecond)/float64(r)))
+			}
+		}
 		if s := m[ip]; s != nil {
 			active = float64(s.active.Load())
 			if s.rate > 0 {

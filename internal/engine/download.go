@@ -14,6 +14,7 @@ import (
 	"math"
 	"math/rand/v2"
 	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
 	"sort"
@@ -533,15 +534,31 @@ func (d *Download) probe() error {
 		go func() {
 			ctx, cancel := context.WithTimeout(d.ctx, 6*time.Second)
 			defer cancel()
-			host := hostOf(u)
-			if n, by := d.mgr.spread.HuntEdges(ctx, d.mgr.client, host); n > 1 {
+			host, port := hostOf(u), "443"
+			if pu, err := url.Parse(u); err == nil {
+				if pu.Port() != "" {
+					port = pu.Port()
+				} else if pu.Scheme == "http" {
+					port = "80"
+				}
+			}
+			if r := d.mgr.spread.HuntEdges(ctx, d.mgr.client, host, port); r.Total > 1 {
 				var parts []string
-				for _, src := range []string{"system DNS", "Cloudflare", "Google"} {
-					if by[src] > 0 {
-						parts = append(parts, fmt.Sprintf("%s %d", src, by[src]))
+				for _, src := range []string{"system DNS", "Cloudflare", "Google", "other regions", "IPv6"} {
+					if n := r.BySource[src]; n > 0 {
+						if src == "other regions" {
+							parts = append(parts, fmt.Sprintf("%d more by asking as if from %d places around the world", n, len(elsewhere)))
+						} else {
+							parts = append(parts, fmt.Sprintf("%s %d", src, n))
+						}
 					}
 				}
-				d.event("spread", "Edge hunt: %s has %d server addresses (%s) — new connections go to whichever is fastest", host, n, strings.Join(parts, ", "))
+				if r.Answering > 0 {
+					d.event("spread", "Edge hunt: %s has %d server addresses (%s); %d answered, in %d–%d ms — new connections go to whichever is fastest",
+						host, r.Total, strings.Join(parts, ", "), r.Answering, r.Fastest.Milliseconds(), r.Slowest.Milliseconds())
+				} else {
+					d.event("spread", "Edge hunt: %s has %d server addresses (%s) — new connections go to whichever is fastest", host, r.Total, strings.Join(parts, ", "))
+				}
 			}
 		}()
 	}

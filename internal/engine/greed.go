@@ -61,6 +61,7 @@ type ipSpreader struct {
 
 type spreadEntry struct {
 	ips []netip.Addr
+	rtt map[netip.Addr]time.Duration // handshake times from the edge hunt
 	at  time.Time
 	n   uint32
 }
