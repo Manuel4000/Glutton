@@ -12,8 +12,13 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: "Version to release, like 2.5.0 (CHANGELOG.md should have a section for it)"
+        description: "Version to release, like 2.6.0 (CHANGELOG.md should have a section for it)"
         required: true
+      mac:
+        description: "Which kind of Mac builds the Mac download (both make the same files; pick the other if one is stuck in GitHub's queue)"
+        type: choice
+        options: [intel, apple-silicon]
+        default: intel
 
 permissions:
   contents: read
@@ -113,7 +118,9 @@ jobs:
           path: dist/
 
   macos:
-    runs-on: macos-latest
+    # Packaging only: Go builds both Mac versions from either kind of Mac. Intel
+    # Macs are a separate, usually shorter queue than GitHub's Apple Silicon ones.
+    runs-on: ${{ inputs.mac == 'apple-silicon' && 'macos-latest' || 'macos-15-intel' }}
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-go@v6
