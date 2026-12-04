@@ -109,6 +109,9 @@ type worker struct {
 	evicted    atomic.Bool
 	backoff    bool
 	conn       atomic.Pointer[net.Conn] // the socket serving the current request
+	rttUs      uint32                   // the kernel's round-trip estimate (Linux), µs
+	ooo        uint32                   // packets that arrived out of order on this socket
+	hasOOO     bool
 }
 
 type mirror struct {
@@ -240,6 +243,8 @@ type Download struct {
 	ph  *prehash   // hashes of the finished start of the file, kept up to date
 
 	diag limitDiag // what kind of speed limit the server has
+
+	tcpInfoAt time.Time // last time each socket's tcp_info was read
 }
 
 // tryDedup finishes instantly when an identical file (same SHA-256) is already on disk.
@@ -923,6 +928,18 @@ func (d *Download) control(now time.Time, dt float64) {
 		d.typConn = ewma(d.typConn, med, 0.2)
 	}
 
+	// The kernel's view of each socket, once a second.
+	if now.Sub(d.tcpInfoAt) >= time.Second {
+		d.tcpInfoAt = now
+		for _, w := range d.workers {
+			if c := w.conn.Load(); c != nil && w.cancel != nil {
+				if st, ok := connTCPInfo(*c); ok {
+					w.rttUs, w.ooo, w.hasOOO = st.RTTus, st.OutOfOrder, st.HasOOO
+				}
+			}
+		}
+	}
+
 	// Stalled connections: reconnect.
 	for _, w := range d.workers {
 		if w.cancel != nil && !w.backoff && now.Sub(w.connAt) > d.g.Stall &&
@@ -1124,6 +1141,36 @@ func (d *Download) evictSlowLocked(now time.Time) {
 		d.lastEvict = now
 		d.evictions++
 		d.eventLocked("evict", "Replaced slow connection #%d (%s/s vs %s/s median) — a fresh one may get a better route", worst.id, HumanBytes(worst.speed), HumanBytes(med))
+		return
+	}
+	// The kernel's round-trip times catch a connection that went the long way
+	// round before its speed alone would condemn it.
+	var rtts []float64
+	for _, w := range cands {
+		if w.rttUs > 0 {
+			rtts = append(rtts, float64(w.rttUs))
+		}
+	}
+	if len(rtts) < 3 {
+		return
+	}
+	sort.Float64s(rtts)
+	medRTT := rtts[len(rtts)/2]
+	for _, w := range cands {
+		r := float64(w.rttUs)
+		if w.speed < 0.6*med && r > 3*medRTT && r-medRTT > 20000 {
+			p, e := w.seg.bounds()
+			if float64(e-p)/math.Max(w.speed, 1) > 4 && (worst == nil || w.rttUs > worst.rttUs) {
+				worst = w
+			}
+		}
+	}
+	if worst != nil {
+		worst.evicted.Store(true)
+		worst.cancel()
+		d.lastEvict = now
+		d.evictions++
+		d.eventLocked("evict", "Replaced connection #%d: its packets take %.0f ms to come back, the others %.0f ms — a long way round", worst.id, float64(worst.rttUs)/1000, medRTT/1000)
 	}
 }
 

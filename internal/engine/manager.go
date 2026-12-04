@@ -1028,6 +1028,8 @@ type SegView struct {
 }
 
 type ConnView struct {
+	RTT   float64 `json:"rtt,omitempty"` // ms, from the kernel (Linux)
+	OOO   uint32  `json:"ooo,omitempty"` // packets that arrived out of order
 	ID    int     `json:"id"`
 	Host  string  `json:"host"`
 	Speed float64 `json:"speed"`
@@ -1218,7 +1220,7 @@ func (d *Download) View(detail bool) View {
 				host = w.mirror.host
 			}
 			v.ConnList = append(v.ConnList, ConnView{ID: w.id, Host: host, Speed: w.speed, Pos: p, End: e,
-				Age: now.Sub(w.connAt).Seconds(), State: state})
+				Age: now.Sub(w.connAt).Seconds(), State: state, RTT: float64(w.rttUs) / 1000, OOO: w.ooo})
 		}
 	}
 	sort.Slice(v.ConnList, func(i, j int) bool { return v.ConnList[i].Pos < v.ConnList[j].Pos })

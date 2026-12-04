@@ -46,7 +46,7 @@ zero dependencies, and it shows you every bite.
 | any time | A connection that finishes early **steals** half-eaten work from the slowest one, split so both finish at the same instant. |
 | any time | With two networks ticked (Wi-Fi and Ethernet, or a phone), each new connection goes over **whichever network is delivering more**. |
 | the last seconds | Nothing left worth splitting, and one connection is crawling? A spare connection **races it for the same bytes**. Whichever gets there first wins; the other is cut. |
-| the end | No merge step: every connection wrote straight into its place in a pre-allocated file. Glutton verifies the checksum, then **remembers how many connections this server liked**, so the next download starts there. |
+| the end | No merge step: every connection wrote straight into its place in a pre-allocated file. The checksum was **computed while the bytes came in**, so checking it takes milliseconds. Then Glutton **remembers how many connections this server liked**, so the next download starts there. |
 
 You can watch all of it happen: the chunk map shows every byte being eaten, and the
 **Decisions** tab logs every choice in plain words ("Replaced slow connection #18 (7.8 KB/s vs
@@ -85,6 +85,8 @@ Newer tricks, measured against the test servers in `internal/engine`:
 |---|---|
 | A connection freezes for 15 s at 99% of a 16 MB file | 2.1 s with tail racing, 10–11 s without |
 | 15 MB over two networks, one at 3 MB/s and one at 2 MB/s | 3.5 s; the faster network alone needs at least 5 s |
+| A 48 MB download with a known SHA-256 | Verified 21 ms after the last byte, instead of reading 48 MB back |
+| 16 connections to one HTTPS server | 1 full TLS handshake, 15 resumed |
 | Two downloads on one 8 MB/s line, 20 MB and 40 MB | The 20 MB one lands at 4.5 s instead of 5.5 s, the 40 MB one at the same time as before (with the trial shortened to suit a short test) |
 
 It also passed, with verified checksums: a server without range support, an unknown file size, a
@@ -125,7 +127,7 @@ There are three settings, under the mascot. The default is the one you'd expect.
 | **Every network at once** | Wi-Fi plus Ethernet, or plus a phone: tick them in Settings and their speeds add up. | Per-socket interface binding |
 | **Tail racing** | The last piece never waits on a stalled connection: a second one fetches the same bytes, first one wins. | Frontier-based writes |
 | **Shortest first** | Downloads sharing your line take turns at the front, nearest-to-done first, so each lands sooner. Only if a trial shows it helps. | SRPT scheduling |
-| **Automatic checksums** | Verifies the file against whatever the server published, without being asked. | RFC 9530, RFC 3230, `x-goog-hash`, `SHA256SUMS` |
+| **Automatic checksums** | Verifies the file against whatever the server published, without being asked, and hashes it while it downloads, so there's no wait at the end. | RFC 9530, RFC 3230, `x-goog-hash`, `SHA256SUMS` |
 | **Self-repair** | With per-piece hashes, a corrupted chunk (say, from a bad mirror) is re-fetched alone. | Metalink piece hashes |
 | **Play while eating** | Play a video while it downloads. Seek anywhere, and a connection opens exactly there. | Range-serving player + engine priority |
 | **Already ate that** | A file whose checksum matches one you already have is reused instantly. | SHA-256 index, hard links |
@@ -165,6 +167,19 @@ accepted, honours `Retry-After`, and stays there.
 
 The best count for each server is saved, so the second download from a site starts where the
 first one ended up.
+
+### Naming the speed limit
+
+Each measurement window records how many connections were open, the total speed, and the speed
+of a typical connection. Two windows at different connection counts are enough to say what kind
+of limit the server has, and the Decisions tab says it:
+
+- **A cap per connection** (a token bucket, or a TCP window to a far-away server): the total
+  grows in step with the connections while each one keeps its speed. *"Each connection tops out at
+  about 1.0 MB/s (16 connections gave 7.6 MB/s, 32 give 15.6 MB/s)."* More connections, more speed.
+- **A cap on the total** (the server's per-download limit, or your line): the total stays put
+  while each connection's share shrinks. *"The total is capped at about 6.0 MB/s — 16 connections
+  and 64 both get it."* Glutton goes back to the smaller count: same speed, less load.
 
 ### Racing the tail
 
@@ -225,6 +240,15 @@ and so does one overloaded front end.
 - **Safe resume.** `If-Range` with the ETag or Last-Modified catches a file that changed on the
   server, instead of stitching two versions together.
 - **Stalled connections** (no bytes for 10 s in Gorge) are cut and redialled.
+- **One TLS session for 128 connections.** The first connection does a full handshake; the rest
+  resume its session from a shared cache and skip the certificate exchange and its verification.
+- **Checksums while eating.** A background reader hashes the finished start of the file as it
+  grows, usually straight from the OS's cache of what was just written. When the last byte lands,
+  the hash is all but done. If self-repair rewrites a piece, it starts over.
+- **The kernel's opinion** (Linux). Once a second Glutton reads each socket's `tcp_info`: the
+  receiver's round-trip estimate and the packets that arrived out of order, shown per connection
+  under the hood. A connection that's slow *and* whose packets take three times as long as
+  everyone else's is replaced before its speed alone would give it away.
 - **Fewer connections means fewer, now.** When the target drops (a rollback, or lending bandwidth
   to another download), the surplus connections close straight away, slowest first, and their
   pieces go back in the pool.
@@ -254,7 +278,7 @@ Not yet: uTP, and BitTorrent v2-only torrents.
 
 ### By the numbers
 
-About 15,000 lines of Go plus 1,800 lines of tests, and zero third-party packages. The interface is one HTML
+About 15,500 lines of Go plus 2,000 lines of tests, and zero third-party packages. The interface is one HTML
 file compiled into the program, and the whole thing is a single executable of about 9 MB.
 
 ## Is this allowed?

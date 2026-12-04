@@ -19,6 +19,18 @@ All notable changes to Glutton. Versions follow [semantic versioning](https://se
 - **A wider edge hunt.** Glutton now also asks Google's DNS which servers it would give people
   in nine other regions around the world, includes IPv6 addresses when you have IPv6, times a
   connection to every address it finds, and skips the ones that don't answer.
+- **It names the server's speed limit.** From its own measurements Glutton tells a cap on each
+  connection ("about 1.0 MB/s per connection — more connections means more speed") from a cap on
+  the total ("more connections won't help"), says so in the Decisions tab, and in the second case
+  goes back to fewer connections: same speed, less load.
+- **Checksums are ready when the download is.** The finished start of the file is hashed while
+  the rest arrives, so verifying a large download takes milliseconds instead of reading it all
+  back. The SHA-256 for "already ate that" comes for free.
+- **One TLS session for all connections.** After the first full handshake to a server, the rest
+  resume it and skip the certificate exchange. Under the hood shows how many resumed.
+- **The kernel's view of each connection** (Linux): Under the hood shows each connection's round
+  trip and out-of-order packets, and a connection that's both slow and taking a long way round
+  is replaced before its speed alone would give it away.
 - When Glutton lowers the number of connections, the extra ones now close right away instead of
   lingering until their piece is done.
 - Fixed: in Gorge mode, connections didn't get their 4 MB receive buffer.
