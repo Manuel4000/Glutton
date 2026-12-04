@@ -441,14 +441,14 @@ func (m *Manager) Add(o Options) (*Download, error) {
 	case len(o.ZipEntries) > 0:
 		kind = "zip"
 		urls = urls[:1]
-	case len(urls) > 0 && IsVideoPage(urls[0]):
+	case len(urls) > 0 && (IsVideoPage(urls[0]) || o.Quality != "" && strings.HasPrefix(urls[0], "http")):
 		if IsPlaylistPage(urls[0]) {
 			return nil, errors.New("that's a YouTube playlist — choose Pick videos to choose which ones to download")
 		}
 		kind = "video"
 		urls = urls[:1]
 		o.Video = &VideoSpec{Page: urls[0]}
-		if o.Quality == "" {
+		if o.Quality == "" || o.Quality == "default" { // "default": a video page we were told about, at the usual quality
 			o.Quality = m.Settings().VideoQuality
 		}
 		if o.Quality == "" {
@@ -1261,6 +1261,9 @@ func (d *Download) httpCellsLocked() (string, string) {
 
 // httpCellsN renders the piece map into nc cells (caller holds d.mu).
 func (d *Download) httpCellsN(nc int) ([]byte, []byte) {
+	if d.hlsCells != nil && d.status != StatusDone {
+		return d.hlsCells(nc)
+	}
 	if d.size <= 0 {
 		return make([]byte, nc), make([]byte, nc)
 	}

@@ -1,6 +1,6 @@
 package engine
 
-// Video pages (YouTube). yt-dlp reads the page and reports the separate video and audio
+// Video pages (YouTube and the many other sites yt-dlp reads). yt-dlp reads the page and reports the separate video and audio
 // streams with their signed addresses. Glutton then downloads each stream with its own
 // many-connection engine (YouTube streams accept byte ranges), and ffmpeg joins them
 // without re-encoding. Addresses expire after a few hours, so they are fetched again
@@ -37,6 +37,8 @@ type VideoSpec struct {
 	Container string        `json:"container,omitempty"`
 	MP3       bool          `json:"mp3,omitempty"`
 	Choice    string        `json:"choice,omitempty"` // human description of what was picked
+	Site      string        `json:"site,omitempty"`   // the site's name, as yt-dlp knows it
+	HLS       bool          `json:"hls,omitempty"`    // a stream came as HLS segments: remux when joining
 	Streams   []StreamState `json:"streams,omitempty"`
 }
 
@@ -64,6 +66,7 @@ type videoKid struct {
 	desc     string
 	est      int64
 	finished bool
+	hls      bool // segments from a playlist, not one file
 }
 
 type videoState struct {
@@ -74,29 +77,9 @@ type videoState struct {
 
 var ytID = regexp.MustCompile(`^[A-Za-z0-9_-]{11}$`)
 
-// IsVideoPage reports whether u is a YouTube video, short, live stream or playlist.
-func IsVideoPage(u string) bool {
-	pu, err := url.Parse(strings.TrimSpace(u))
-	if err != nil || (pu.Scheme != "http" && pu.Scheme != "https") {
-		return false
-	}
-	h := strings.TrimPrefix(strings.ToLower(pu.Hostname()), "www.")
-	switch h {
-	case "youtu.be":
-		return ytID.MatchString(strings.Trim(pu.Path, "/"))
-	case "youtube.com", "m.youtube.com", "music.youtube.com", "youtube-nocookie.com":
-		p := pu.Path
-		switch {
-		case p == "/watch":
-			return pu.Query().Get("v") != ""
-		case p == "/playlist":
-			return pu.Query().Get("list") != ""
-		case strings.HasPrefix(p, "/shorts/"), strings.HasPrefix(p, "/live/"), strings.HasPrefix(p, "/embed/"):
-			return true
-		}
-	}
-	return false
-}
+// IsVideoPage reports whether u is a page on a video site Glutton knows (see
+// sites.go), or a raw .m3u8 stream.
+func IsVideoPage(u string) bool { return VideoSite(u) != "" }
 
 // IsPlaylistPage reports whether u is a playlist on its own (not a video in a playlist).
 func IsPlaylistPage(u string) bool {
@@ -132,22 +115,36 @@ type ytFormat struct {
 }
 
 type ytInfo struct {
-	Type      string     `json:"_type"`
-	ID        string     `json:"id"`
-	Title     string     `json:"title"`
-	Uploader  string     `json:"uploader"`
-	Channel   string     `json:"channel"`
-	Duration  float64    `json:"duration"`
-	Thumbnail string     `json:"thumbnail"`
-	Page      string     `json:"webpage_url"`
-	URL       string     `json:"url"`
-	IsLive    bool       `json:"is_live"`
-	Formats   []ytFormat `json:"formats"`
-	Entries   []ytInfo   `json:"entries"`
+	Extractor string            `json:"extractor_key"`
+	Ext       string            `json:"ext"`
+	Protocol  string            `json:"protocol"`
+	Headers   map[string]string `json:"http_headers"`
+	Type      string            `json:"_type"`
+	ID        string            `json:"id"`
+	Title     string            `json:"title"`
+	Uploader  string            `json:"uploader"`
+	Channel   string            `json:"channel"`
+	Duration  float64           `json:"duration"`
+	Thumbnail string            `json:"thumbnail"`
+	Page      string            `json:"webpage_url"`
+	URL       string            `json:"url"`
+	IsLive    bool              `json:"is_live"`
+	Formats   []ytFormat        `json:"formats"`
+	Entries   []ytInfo          `json:"entries"`
 }
 
-func (f *ytFormat) hasVideo() bool { return f.VCodec != "" && f.VCodec != "none" }
-func (f *ytFormat) hasAudio() bool { return f.ACodec != "" && f.ACodec != "none" }
+// Codecs left blank on both sides (common outside YouTube, especially for
+// HLS) mean yt-dlp didn't look inside: such a stream carries picture and sound.
+func (f *ytFormat) unknownCodecs() bool { return f.VCodec == "" && f.ACodec == "" }
+func (f *ytFormat) hasVideo() bool {
+	return (f.VCodec != "" && f.VCodec != "none") || (f.unknownCodecs() && f.Ext != "mp3" && f.Ext != "m4a")
+}
+func (f *ytFormat) hasAudio() bool {
+	return (f.ACodec != "" && f.ACodec != "none") || f.unknownCodecs()
+}
+
+// isHLS: a playlist of segments (.m3u8) rather than one file.
+func (f *ytFormat) isHLS() bool { return f.Protocol == "m3u8_native" || f.Protocol == "m3u8" }
 
 func (f *ytFormat) usable() bool {
 	if f.URL == "" || f.Ext == "mhtml" || strings.Contains(f.Note, "storyboard") {
@@ -156,7 +153,7 @@ func (f *ytFormat) usable() bool {
 	if b, ok := f.DRM.(bool); ok && b {
 		return false
 	}
-	return f.Protocol == "https" || f.Protocol == "http" || f.Protocol == ""
+	return f.Protocol == "https" || f.Protocol == "http" || f.Protocol == "" || f.isHLS()
 }
 
 func (f *ytFormat) size(dur float64) int64 {
@@ -194,6 +191,7 @@ func codecName(c string) string {
 
 // VideoInfo is what the quality picker shows.
 type VideoInfo struct {
+	Site     string          `json:"site,omitempty"`
 	Title    string          `json:"title"`
 	Uploader string          `json:"uploader,omitempty"`
 	Duration float64         `json:"duration,omitempty"`
@@ -227,7 +225,7 @@ type infoCacheEntry struct {
 	info *ytInfo
 }
 
-var ErrNeedsHelpers = errors.New("YouTube links need yt-dlp, which Glutton couldn't install on this computer — see Settings › YouTube components")
+var ErrNeedsHelpers = errors.New("video pages need yt-dlp, which Glutton couldn't install on this computer — see Settings › Video components")
 
 // ytdlp runs yt-dlp and decodes its JSON. Results are cached briefly so the quality
 // picker and the download that follows don't ask twice.
@@ -293,7 +291,7 @@ func (m *Manager) ytdlp(ctx context.Context, page string, playlist, fresh bool) 
 		}
 	}
 	if err != nil && ctx.Err() == nil && from == "glutton" && m.selfUpdate(ctx, bin) {
-		// YouTube changes often; a fresh yt-dlp usually fixes it.
+		// Sites change often; a fresh yt-dlp usually fixes it.
 		out, stderr, err = run(args)
 	}
 	if err != nil {
@@ -363,19 +361,21 @@ func ytError(stderr string, err error) error {
 			said = said[len(said)-2:]
 		}
 		if len(said) == 0 {
-			return fmt.Errorf("yt-dlp stopped without saying why (%v) — Settings › YouTube components › Check components shows whether it runs at all, and Reinstall usually fixes it", err)
+			return fmt.Errorf("yt-dlp stopped without saying why (%v) — Settings › Video components › Check components shows whether it runs at all, and Reinstall usually fixes it", err)
 		}
 		return fmt.Errorf("yt-dlp failed: %s", tail(strings.Join(said, " — "), 300))
 	case strings.Contains(low, "sign in to confirm your age"), strings.Contains(low, "age-restricted"):
-		return errors.New("YouTube only shows this video to signed-in adults, so it can't be downloaded without an account")
+		return errors.New("the site only shows this video to signed-in adults, so it can't be downloaded without an account")
 	case strings.Contains(low, "private video"):
 		return errors.New("this video is private")
 	case strings.Contains(low, "video unavailable"), strings.Contains(low, "has been removed"):
-		return errors.New("YouTube says this video is unavailable")
+		return errors.New("the site says this video is unavailable")
 	case strings.Contains(low, "sign in to confirm you"), strings.Contains(low, "not a bot"):
 		return errors.New("YouTube is asking this connection to prove it isn't a bot — try again later or from another network")
 	case strings.Contains(low, "members-only"), strings.Contains(low, "join this channel"):
 		return errors.New("this video is for channel members only")
+	case strings.Contains(low, "unsupported url"):
+		return errors.New("yt-dlp didn't find a video it can read on this page")
 	case strings.Contains(low, "premieres in"), strings.Contains(low, "live event will begin"):
 		return errors.New("this video hasn't started yet")
 	}
@@ -388,16 +388,20 @@ func (m *Manager) VideoPageInfo(ctx context.Context, page string, playlist bool)
 	if err != nil {
 		return nil, err
 	}
-	vi := &VideoInfo{Title: info.Title, Uploader: firstNonEmpty(info.Uploader, info.Channel), Duration: info.Duration,
+	vi := &VideoInfo{Site: siteName(info, page), Title: info.Title, Uploader: firstNonEmpty(info.Uploader, info.Channel), Duration: info.Duration,
 		Thumb: info.Thumbnail, Page: firstNonEmpty(info.Page, page), Live: info.IsLive}
+	m.allowThumb(info.Thumbnail)
 	if info.Type == "playlist" {
 		for _, e := range info.Entries {
 			u := e.URL
 			if u == "" || !strings.HasPrefix(u, "http") {
-				if !ytID.MatchString(e.ID) {
-					continue
-				}
+				u = e.Page
+			}
+			if (u == "" || !strings.HasPrefix(u, "http")) && ytID.MatchString(e.ID) && VideoSite(page) == "YouTube" {
 				u = "https://www.youtube.com/watch?v=" + e.ID
+			}
+			if !strings.HasPrefix(u, "http") {
+				continue
 			}
 			vi.Playlist = append(vi.Playlist, PlaylistEntry{URL: u, Title: firstNonEmpty(e.Title, e.ID), Duration: e.Duration})
 		}
@@ -438,12 +442,40 @@ func firstNonEmpty(s ...string) string {
 
 func (info *ytInfo) usable() []ytFormat {
 	var out []ytFormat
+	if len(info.Formats) == 0 && info.URL != "" { // a page with one plain file on it
+		f := ytFormat{ID: "0", URL: info.URL, Ext: firstNonEmpty(info.Ext, "mp4"), Protocol: info.Protocol, Headers: info.Headers}
+		if f.usable() {
+			out = append(out, f)
+		}
+		return out
+	}
 	for _, f := range info.Formats {
 		if f.usable() {
 			out = append(out, f)
 		}
 	}
-	return out
+	// HLS is the fallback: keep an HLS stream only if no plain file offers as
+	// much (Vimeo, say, has a 360p file but HD only as HLS). Plain files split
+	// across many connections far better than a playlist of segments.
+	var fileH float64
+	fileAudio := false
+	for _, f := range out {
+		if !f.isHLS() {
+			if f.hasVideo() {
+				fileH = max(fileH, f.Height)
+			} else if f.hasAudio() {
+				fileAudio = true
+			}
+		}
+	}
+	keep := out[:0]
+	for _, f := range out {
+		if f.isHLS() && ((f.hasVideo() && f.Height <= fileH) || (!f.hasVideo() && fileAudio)) {
+			continue
+		}
+		keep = append(keep, f)
+	}
+	return keep
 }
 
 // bestAudio picks the original-language audio track, preferring AAC when mp4 is wanted.
@@ -484,6 +516,9 @@ func videoScore(f *ytFormat, preferH264 bool) float64 {
 	}
 	if f.Range != "" && f.Range != "SDR" {
 		s -= 1 // HDR plays oddly on many screens; only pick it when it is all there is
+	}
+	if f.isHLS() {
+		s -= 100 // same picture as one plain file: take the file, it splits better
 	}
 	return s + f.TBR/1e4
 }
@@ -528,7 +563,7 @@ func pickFormats(info *ytInfo, quality string, ffmpeg bool) (v, a *ytFormat, con
 			return nil, v, containerFor(nil, v), false, nil
 		}
 		if a != nil && !ffmpeg {
-			return nil, nil, "", false, errors.New("joining video and audio needs ffmpeg — get it in Settings › YouTube components")
+			return nil, nil, "", false, errors.New("joining video and audio needs ffmpeg — get it in Settings › Video components")
 		}
 		return v, a, containerFor(v, a), false, nil
 	}
@@ -540,7 +575,7 @@ func pickFormats(info *ytInfo, quality string, ffmpeg bool) (v, a *ytFormat, con
 		}
 		if quality == "mp3" {
 			if !ffmpeg {
-				return nil, nil, "", false, errors.New("MP3 needs ffmpeg to convert the audio — get it in Settings › YouTube components")
+				return nil, nil, "", false, errors.New("MP3 needs ffmpeg to convert the audio — get it in Settings › Video components")
 			}
 			return nil, a, "mp3", true, nil
 		}
@@ -585,7 +620,16 @@ func pickFormats(info *ytInfo, quality string, ffmpeg bool) (v, a *ytFormat, con
 		return bestMuxed, nil, containerFor(bestMuxed, nil), false, nil
 	}
 	if bestV != nil && !ffmpeg {
-		return nil, nil, "", false, errors.New("this video comes as separate video and audio, which need ffmpeg to join — get it in Settings › YouTube components")
+		return nil, nil, "", false, errors.New("this video comes as separate video and audio, which need ffmpeg to join — get it in Settings › Video components")
+	}
+	anyVideo := false
+	for i := range fs {
+		anyVideo = anyVideo || fs[i].hasVideo()
+	}
+	if !anyVideo { // a sound-only site (SoundCloud, Bandcamp…): the best sound
+		if a = bestAudio(fs, true, info.Duration); a != nil {
+			return nil, a, containerFor(nil, a), false, nil
+		}
 	}
 	return nil, nil, "", false, errors.New("no stream matches that quality")
 }
@@ -758,7 +802,7 @@ func (d *Download) runVideo() {
 		}
 	}
 
-	// First YouTube download: install what's missing (yt-dlp, Deno, ffmpeg), then carry on.
+	// First video download: install what's missing (yt-dlp, Deno, ffmpeg), then carry on.
 	var missing []string
 	for _, n := range toolNames {
 		if d.mgr.toolPath(n) == "" && !(n == "deno" && d.mgr.hasNode()) {
@@ -774,7 +818,7 @@ func (d *Download) runVideo() {
 		}
 		d.mu.Lock()
 		d.phase = "installing"
-		d.eventLocked("info", "Installing what YouTube needs: %s (about %d MB, only this once)", strings.Join(missing, ", "), mb)
+		d.eventLocked("info", "Installing what video downloads need: %s (about %d MB, only this once)", strings.Join(missing, ", "), mb)
 		d.mu.Unlock()
 		err := d.mgr.EnsureTools(d.ctx, missing, nil)
 		d.mu.Lock()
@@ -817,7 +861,7 @@ func (d *Download) runVideo() {
 	// Streams already chosen (resuming): they must still be on offer, or we choose again.
 	for _, k := range d.vid.kids {
 		if byID[k.format] == nil {
-			d.eventLocked("info", "YouTube no longer offers the stream chosen before — choosing again")
+			d.eventLocked("info", "The site no longer offers the stream chosen before — choosing again")
 			d.removeStreamFilesLocked()
 			d.vid.kids = nil
 			break
@@ -832,6 +876,8 @@ func (d *Download) runVideo() {
 			return
 		}
 		spec.ID, spec.Title, spec.Uploader, spec.Thumb, spec.Duration = info.ID, info.Title, firstNonEmpty(info.Uploader, info.Channel), info.Thumbnail, info.Duration
+		spec.Site = siteName(info, spec.Page)
+		d.mgr.allowThumb(info.Thumbnail)
 		spec.Container, spec.MP3, spec.Choice = container, mp3, describe(v, a, container, mp3)
 		stem := titleFilename(firstNonEmpty(info.Title, info.ID, "video"))
 		add := func(role string, f *ytFormat) {
@@ -855,8 +901,11 @@ func (d *Download) runVideo() {
 		d.eventLocked("info", "Chose %s for “%s”", spec.Choice, firstNonEmpty(info.Title, info.ID))
 	}
 	// Fresh signed addresses for every stream, every run.
+	spec.HLS = false
 	for _, k := range d.vid.kids {
 		f := byID[k.format]
+		k.hls = f.isHLS()
+		spec.HLS = spec.HLS || k.hls
 		c := k.d
 		c.mu.Lock()
 		hdr := map[string]string{}
@@ -927,13 +976,19 @@ func (d *Download) runVideo() {
 				}
 				c.mu.Unlock()
 			}()
-			if err := c.prepare(); err != nil {
+			if k.hls {
+				if err := c.runHLS(); err != nil {
+					if c.ctx.Err() == nil {
+						errCh <- fmt.Errorf("%s stream: %w", k.role, err)
+					}
+					return
+				}
+			} else if err := c.prepare(); err != nil {
 				if c.ctx.Err() == nil {
 					errCh <- fmt.Errorf("%s stream: %w", k.role, err)
 				}
 				return
-			}
-			if !c.loop() {
+			} else if !c.loop() {
 				c.mu.Lock()
 				st, msg := c.status, c.errMsg
 				c.mu.Unlock()
@@ -1062,9 +1117,15 @@ func (d *Download) joinStreams() error {
 	ffmpeg := d.mgr.toolPath("ffmpeg")
 	needFF := len(files) > 1 || spec.MP3
 	if needFF && ffmpeg == "" {
-		return errors.New("joining video and audio needs ffmpeg — get it in Settings › YouTube components, then choose Try again")
+		return errors.New("joining video and audio needs ffmpeg — get it in Settings › Video components, then choose Try again")
 	}
-	if ffmpeg == "" || (len(files) == 1 && !spec.MP3 && roles[0] == "both") {
+	if ffmpeg == "" && spec.HLS { // stitched HLS segments without ffmpeg: say what it is
+		out = strings.TrimSuffix(out, filepath.Ext(out)) + ".ts"
+		if _, err := os.Stat(out); err == nil {
+			out = uniquePath(out, nil)
+		}
+	}
+	if ffmpeg == "" || (len(files) == 1 && !spec.MP3 && roles[0] == "both" && !spec.HLS) {
 		if err := os.Rename(files[0], out); err != nil {
 			return fmt.Errorf("could not move the finished file into place: %w", err)
 		}
@@ -1076,6 +1137,8 @@ func (d *Download) joinStreams() error {
 			d.eventLocked("info", "Converting the audio to MP3 with ffmpeg…")
 		case len(files) > 1:
 			d.eventLocked("info", "Joining video and audio with ffmpeg — copying the streams, no re-encoding")
+		case spec.HLS:
+			d.eventLocked("info", "Putting the stream's segments into one %s with ffmpeg — copying, no re-encoding", strings.ToUpper(spec.Container))
 		default:
 			d.eventLocked("info", "Tidying the audio file's container with ffmpeg (no re-encoding)")
 		}
@@ -1137,6 +1200,17 @@ func (d *Download) joinStreams() error {
 	d.done.Store(fi.Size())
 	d.status, d.phase, d.finishedAt, d.speed = StatusDone, "", time.Now(), 0
 	el := d.activeSecs
+	// Keep what the streams said (they're about to go).
+	for _, k := range d.vid.kids {
+		label := map[string]string{"video": "Video", "audio": "Audio", "both": "Stream"}[k.role]
+		k.d.mu.Lock()
+		for _, e := range k.d.events {
+			e.M = label + ": " + e.M
+			d.events = append(d.events, e)
+		}
+		k.d.mu.Unlock()
+	}
+	sort.SliceStable(d.events, func(i, j int) bool { return d.events[i].T < d.events[j].T })
 	d.eventLocked("done", "Finished: %s, %s in %.1fs", d.filename, HumanBytes(float64(fi.Size())), el)
 	d.vid.kids = nil
 	if d.opts.Video != nil {
@@ -1171,6 +1245,7 @@ type VideoView struct {
 	Thumb    string  `json:"thumb,omitempty"`
 	Duration float64 `json:"duration,omitempty"`
 	Choice   string  `json:"choice,omitempty"`
+	Site     string  `json:"site,omitempty"`
 }
 
 // videoViewLocked fills in a video download's view from its streams (caller holds d.mu).
@@ -1178,9 +1253,9 @@ func (d *Download) videoViewLocked(v *View, detail bool) {
 	spec := d.opts.Video
 	if spec != nil {
 		v.URL = spec.Page
-		v.Video = &VideoView{Page: spec.Page, Title: spec.Title, Uploader: spec.Uploader, Thumb: spec.Thumb, Duration: spec.Duration, Choice: spec.Choice}
+		v.Video = &VideoView{Page: spec.Page, Title: spec.Title, Uploader: spec.Uploader, Thumb: spec.Thumb, Duration: spec.Duration, Choice: spec.Choice, Site: spec.Site}
 		if v.Filename == "" {
-			v.Filename = firstNonEmpty(spec.Title, "YouTube video")
+			v.Filename = firstNonEmpty(spec.Title, strings.TrimSpace(spec.Site+" video"))
 		}
 	}
 	if d.filename != "" {

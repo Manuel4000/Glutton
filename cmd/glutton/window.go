@@ -127,7 +127,7 @@ func installDesktopEntry() {
 Type=Application
 Name=Glutton
 GenericName=Download manager
-Comment=Downloads links, YouTube videos and torrents as fast as your line allows
+Comment=Downloads links, videos and torrents as fast as your line allows
 Exec="%s" open %%U
 Icon=glutton
 Terminal=false

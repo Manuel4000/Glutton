@@ -34,7 +34,7 @@ const usage = `Glutton %s — fast, adaptive downloads
 
   glutton                         open the Glutton app (its own window; closing it quits)
   glutton open [link]             same, and put a link in the box
-  glutton <url> [options]         download in this terminal (http, magnet, .torrent, YouTube)
+  glutton <url> [options]         download in this terminal (http, magnet, .torrent, video pages)
   glutton add <url|curl> [...]    send links to the running app
   glutton peek <zip-url> [file...]  list a remote zip, or pull just some files out of it
   glutton grab <page-url>         list every downloadable file on a web page
@@ -49,7 +49,8 @@ Download options:
   -m, --mirror URL         another source for the same file (repeatable)
       --checksum ALGO:HEX  verify when done (sha256:…, sha1:…, md5:…)
       --seq                sequential mode (play media while it downloads)
-  -f, --quality Q          YouTube: auto (default), best, 1080, 720, 480, 360, audio, mp3
+  -f, --quality Q          video pages: auto (default), best, 1080, 720, 480, 360, audio, mp3
+                           (also makes Glutton look for a video on a page it doesn't know)
   -l, --limit RATE         speed limit, e.g. 5M or 800K
   -H, --header "K: V"      extra request header (repeatable)
       --curl "CMD"         paste a browser "Copy as cURL" command
@@ -177,7 +178,7 @@ func runApp(listen string, mode int, links []string) {
 	mgr.SetFolders(d.Components, d.Logs)
 	srv := server.New(mgr, d.Data, listen)
 	srv.About = server.About{Version: version, Folders: []server.Folder{
-		{Name: "Settings and download list", Path: d.Data}, {Name: "YouTube components", Path: d.Components},
+		{Name: "Settings and download list", Path: d.Data}, {Name: "Video components", Path: d.Components},
 		{Name: "Window cache", Path: d.Window}, {Name: "Logs", Path: d.Logs}}}
 	go func() {
 		if err := http.Serve(ln, srv); err != nil {

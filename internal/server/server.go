@@ -359,7 +359,27 @@ func (s *Server) parse(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, 200, map[string]any{"kind": "curl", "links": []string{cr.URL}, "headers": names, "warning": cr.Warning})
 		return
 	}
-	writeJSON(w, 200, map[string]any{"kind": "links", "links": ExtractLinks(req.Text)})
+	links := ExtractLinks(req.Text)
+	out := map[string]any{"kind": "links", "links": links}
+	if len(links) == 1 {
+		if site := engine.VideoSite(links[0]); site != "" {
+			kind := "video"
+			if engine.IsPlaylistPage(links[0]) {
+				kind = "playlist"
+			} else if site == "YouTube" && strings.Contains(links[0], "list=") {
+				kind = "video+list"
+			}
+			out["video"] = map[string]string{"site": site, "kind": kind}
+		}
+	}
+	videos := 0
+	for _, l := range links {
+		if engine.VideoSite(l) != "" {
+			videos++
+		}
+	}
+	out["videos"] = videos
+	writeJSON(w, 200, out)
 }
 
 func (s *Server) remove(w http.ResponseWriter, r *http.Request) {
@@ -554,11 +574,12 @@ func (s *Server) grab(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, 200, map[string]any{"title": title, "links": links})
 }
 
-// videoInfo describes a YouTube page for the quality picker, or lists a playlist.
+// videoInfo describes a video page for the quality picker, or lists a playlist.
+// Any web page will do: yt-dlp reads many sites, and finds videos on others.
 func (s *Server) videoInfo(w http.ResponseWriter, r *http.Request) {
 	u := strings.TrimSpace(r.URL.Query().Get("url"))
-	if !engine.IsVideoPage(u) {
-		writeJSON(w, 400, map[string]string{"error": "that isn't a YouTube video or playlist link"})
+	if pu, err := url.Parse(u); err != nil || (pu.Scheme != "http" && pu.Scheme != "https") || pu.Host == "" {
+		writeJSON(w, 400, map[string]string{"error": "that isn't a web address"})
 		return
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 2*time.Minute)
@@ -588,7 +609,8 @@ func (s *Server) fetchTools(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, 200, map[string]bool{"ok": true})
 }
 
-// thumb relays a video thumbnail from YouTube's image hosts (the page may only load images from here).
+// thumb relays a video thumbnail (the page may only load images from here): from
+// YouTube's image hosts, or exactly an address yt-dlp reported.
 func (s *Server) thumb(w http.ResponseWriter, r *http.Request) {
 	u, err := url.Parse(r.URL.Query().Get("u"))
 	if err != nil || u.Scheme != "https" {
@@ -596,8 +618,8 @@ func (s *Server) thumb(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	h := strings.ToLower(u.Hostname())
-	if !(h == "i.ytimg.com" || strings.HasSuffix(h, ".ytimg.com") || strings.HasSuffix(h, ".ggpht.com") || strings.HasSuffix(h, ".googleusercontent.com")) {
-		http.Error(w, "not a YouTube image", 400)
+	if !(h == "i.ytimg.com" || strings.HasSuffix(h, ".ytimg.com") || strings.HasSuffix(h, ".ggpht.com") || strings.HasSuffix(h, ".googleusercontent.com") || engine.ThumbAllowed(r.URL.Query().Get("u"))) {
+		http.Error(w, "not a video thumbnail", 400)
 		return
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 15*time.Second)

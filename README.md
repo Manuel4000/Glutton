@@ -24,7 +24,7 @@ so it only has to swallow the parts you want.
 
 It's the reason servers have rate limits. It respects them anyway: getting banned is slower.
 
-Links, magnets, torrents, Metalinks, the insides of zip files and YouTube. One small program,
+Links, magnets, torrents, Metalinks, the insides of zip files, and video from YouTube and the many other sites yt-dlp reads. One small program,
 zero dependencies, and it shows you every bite.
 
 **[Download it for Windows, Mac or Linux](../../releases/latest)** &nbsp;·&nbsp;
@@ -132,7 +132,7 @@ There are three settings, under the mascot. The default is the one you'd expect.
 | **Play while eating** | Play a video while it downloads. Seek anywhere, and a connection opens exactly there. | Range-serving player + engine priority |
 | **Already ate that** | A file whose checksum matches one you already have is reused instantly. | SHA-256 index, hard links |
 | **Copy as cURL** | Paste a request copied from your browser's DevTools, and downloads that need your login just work. | bash and cmd formats |
-| **YouTube** | Video, Shorts and playlists, up to 8K. Video and sound are separate streams, so it eats both at once in 10 MB bites (YouTube throttles bigger ones) and joins them without re-encoding. | yt-dlp, Deno, ffmpeg (installed for you) |
+| **Video sites** | YouTube, Vimeo, Twitch, SoundCloud, X and the many other sites yt-dlp reads, playlists too, up to 8K. Separate video and sound are eaten at once and joined without re-encoding. HLS-only streams (`.m3u8`) are fetched 16 segments at a time, AES-128 decrypted as they land, with stragglers raced. | yt-dlp, Deno, ffmpeg (installed for you) |
 
 ## How the greed works
 
@@ -306,7 +306,7 @@ When it's done, it stops by default. To keep sharing, set a ratio in Settings; p
 expect it and ban accounts that don't.
 
 **Does it phone home?** No. No account, no telemetry, no update checks. It only contacts what you
-ask it to download, and, once, the official release pages of its YouTube components. See
+ask it to download, and, once, the official release pages of its video components. See
 [SECURITY.md](SECURITY.md).
 
 ## How it compares
@@ -320,7 +320,7 @@ ask it to download, and, once, the official release pages of its YouTube compone
 | Mirrors | Yes, with failover | Yes | No | Yes (Metalink) |
 | BitTorrent | Yes: magnets, DHT, PEX, LSD, web seeds, encryption | No | No | Yes |
 | Peek inside remote zips | Yes | No | No | No |
-| YouTube | Yes, any quality, playlists | No | Yes | No |
+| Video sites | Yes, via yt-dlp, any quality, playlists, HLS | No | Yes | No |
 | Price | Free, MIT | Free, MIT | Paid | Free, GPL |
 
 ## Get it
@@ -369,23 +369,28 @@ Paste a magnet link, drop a `.torrent` on the window, or paste a link to one. Mu
 let you tick only the files you want. In Settings, **Open magnet links with Glutton** sends your
 browser's magnet links here; they wait for you to press Download.
 
-### YouTube
+### Video sites
 
 ![A YouTube download, with video and sound streams eaten side by side](docs/youtube.png)
 
+Paste a video page from YouTube, Vimeo, Twitch, SoundCloud, X, Reddit, Bandcamp and dozens more
+that Glutton recognises from the link. For any other page, **Look for a video** asks yt-dlp, which
+reads many hundreds of sites and finds videos embedded in ordinary pages. A bare `.m3u8` link
+works too.
+
 Press **Download** for the best quality that plays everywhere: H.264 with AAC sound in an MP4, up
-to 1080p. **Choose quality** lists every resolution YouTube has, with sizes (4K and up come as
-WebM), plus sound only as M4A or MP3. For a playlist, **Pick videos** lets you tick the ones you
-want. Pausing keeps your progress; resuming asks YouTube for fresh stream addresses, since they
+to 1080p. **Choose quality** lists every resolution the site has, with sizes (on YouTube, 4K and up
+come as WebM), plus sound only as M4A or MP3. For a playlist, **Pick videos** lets you tick the ones you
+want. Pausing keeps your progress; resuming asks the site for fresh stream addresses, since they
 expire after a few hours.
 
-YouTube needs three free components, and **Glutton installs them itself** the first time:
+Video pages need three free components, and **Glutton installs them itself** the first time:
 [yt-dlp](https://github.com/yt-dlp/yt-dlp) reads the page, [Deno](https://deno.com) runs the
 JavaScript yt-dlp needs for YouTube, and [ffmpeg](https://ffmpeg.org) joins video and sound. Each
 comes from its project's official releases (ffmpeg from yt-dlp's builds on Windows and
 [Martin Riedl's build server](https://ffmpeg.martin-riedl.de) on Mac and Linux) and is checked
-against its published SHA-256 before use. Settings › YouTube components can update them, or
-check that each one runs and give you a report. If YouTube changes something, Glutton updates its
+against its published SHA-256 before use. Settings › Video components can update them, or
+check that each one runs and give you a report. If a site changes something, Glutton updates its
 copy of yt-dlp and tries again. Offline network? Set `GLUTTON_COMPONENTS_MIRROR`.
 
 ### Terminal
@@ -398,7 +403,7 @@ glutton <url> -m https://mirror2/big.iso               # add mirrors
 glutton <url> --checksum sha256:9f86d08…               # verify when finished
 glutton <url> --seq                                    # in order, to play while it downloads
 glutton <url> --limit 5M                               # cap the speed, if you must
-glutton https://youtu.be/… --quality 720               # YouTube: auto, best, 2160…360, audio, mp3
+glutton https://vimeo.com/… --quality 720             # video pages: auto, best, 2160…360, audio, mp3
 glutton peek https://example.com/big.zip docs/a.pdf    # pull one file out of a remote zip
 glutton grab https://example.com/downloads/            # list every file linked from a page
 glutton add <url>                                      # hand a link to the running app
@@ -415,7 +420,7 @@ button to open it.
 | | Windows | macOS | Linux |
 |---|---|---|---|
 | Settings, download list | `%AppData%\Glutton` | `~/Library/Application Support/Glutton` | `~/.config/glutton` |
-| YouTube components | `%LocalAppData%\Glutton\Components` | `~/Library/Application Support/Glutton/Components` | `~/.local/share/glutton/components` |
+| Video components | `%LocalAppData%\Glutton\Components` | `~/Library/Application Support/Glutton/Components` | `~/.local/share/glutton/components` |
 | Window cache | `%LocalAppData%\Glutton\Window` | `~/Library/Caches/Glutton/Window` | `~/.cache/glutton/window` |
 | Logs | `%LocalAppData%\Glutton\Logs` | `~/Library/Logs/Glutton` | `~/.local/state/glutton` |
 

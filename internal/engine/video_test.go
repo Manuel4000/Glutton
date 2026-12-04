@@ -642,7 +642,7 @@ func TestInstallsComponentsOnFirstYouTubeDownload(t *testing.T) {
 	}
 	installed := false
 	for _, e := range v.Events {
-		if strings.Contains(e.M, "Installing what YouTube needs") {
+		if strings.Contains(e.M, "Installing what video downloads need") {
 			installed = true
 		}
 	}
@@ -680,5 +680,43 @@ func TestYtErrorKeepsWhatItSaid(t *testing.T) {
 	e = ytError("", fmt.Errorf("exit status 1"))
 	if !strings.Contains(e.Error(), "Check components") {
 		t.Fatalf("an empty failure should point to the check: %v", e)
+	}
+}
+
+func TestVideoSites(t *testing.T) {
+	cases := map[string]string{
+		"https://vimeo.com/76979871":                         "Vimeo",
+		"https://player.vimeo.com/video/76979871":            "Vimeo",
+		"https://www.twitch.tv/videos/123456":                "Twitch",
+		"https://x.com/someone/status/1234567890":            "X",
+		"https://soundcloud.com/artist/track":                "SoundCloud",
+		"https://artist.bandcamp.com/track/song":             "Bandcamp",
+		"https://www.reddit.com/r/videos/comments/abc/title": "Reddit",
+		"https://cdn.example.com/live/stream/index.m3u8":     "HLS stream",
+		"https://www.youtube.com/watch?v=dQw4w9WgXcQ":        "YouTube",
+		// Not pages: front pages, and plain files on video sites go to the download engine.
+		"https://vimeo.com/":                       "",
+		"https://v.redd.it/abc123/DASH_720.mp4":    "",
+		"https://example.com/watch/video":          "",
+		"https://evilvimeo.com/123":                "",
+		"https://vimeo.com.example.net/123":        "",
+		"https://archive.org/download/x/movie.mkv": "",
+		"ftp://vimeo.com/123":                      "",
+	}
+	for u, want := range cases {
+		if got := VideoSite(u); got != want {
+			t.Errorf("VideoSite(%s) = %q, want %q", u, got, want)
+		}
+	}
+}
+
+func TestPicksAudioOnSoundOnlySites(t *testing.T) {
+	info := &ytInfo{Extractor: "Soundcloud", Formats: []ytFormat{
+		{ID: "http_mp3", URL: "https://x/a.mp3", Ext: "mp3", Protocol: "https", VCodec: "none", ACodec: "mp3", ABR: 128},
+		{ID: "hls_opus", URL: "https://x/a.m3u8", Ext: "opus", Protocol: "m3u8_native", VCodec: "none", ACodec: "opus", ABR: 64},
+	}}
+	v, a, container, _, err := pickFormats(info, "auto", true)
+	if err != nil || v != nil || a == nil || a.ID != "http_mp3" || container != "mp3" {
+		t.Fatalf("got %v %v %q %v", v, a, container, err)
 	}
 }

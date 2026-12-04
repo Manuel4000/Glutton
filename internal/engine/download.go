@@ -245,6 +245,8 @@ type Download struct {
 	diag limitDiag // what kind of speed limit the server has
 
 	tcpInfoAt time.Time // last time each socket's tcp_info was read
+
+	hlsCells func(nc int) ([]byte, []byte) // HLS streams: the map, one square per segment
 }
 
 // tryDedup finishes instantly when an identical file (same SHA-256) is already on disk.
