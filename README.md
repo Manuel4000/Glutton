@@ -1,61 +1,240 @@
+<p align="center">
+  <img src="docs/banner.png" alt="Glutton: an engraving of a man with an impossibly wide mouth, about to eat a pink rat off a gold fork" width="100%">
+</p>
+
+<p align="center">
+  <a href="../../releases/latest"><img alt="Latest release" src="https://img.shields.io/github/v/release/Manuel4000/Glutton?style=flat-square&label=release&color=d6a632"></a>
+  <a href="../../actions/workflows/test.yml"><img alt="Tests" src="https://img.shields.io/github/actions/workflow/status/Manuel4000/Glutton/test.yml?branch=main&style=flat-square&label=tests"></a>
+  <img alt="Written in Go with no dependencies" src="https://img.shields.io/badge/Go-zero%20dependencies-93c4a9?style=flat-square">
+  <img alt="Windows, macOS and Linux" src="https://img.shields.io/badge/runs%20on-Windows%20·%20macOS%20·%20Linux-111311?style=flat-square">
+  <a href="LICENSE"><img alt="MIT License" src="https://img.shields.io/badge/license-MIT-111311?style=flat-square"></a>
+</p>
+
 # Glutton
 
-A download manager that takes everything on offer. It handles web links, YouTube links, magnet
-links, .torrent and Metalink files, all in one small program with no dependencies, plus a set of
-tools that make downloading smarter rather than just harder.
+**A download manager with no table manners.**
 
-- **The engine:** opens connections until your line is full and re-splits work so no slow
-  connection holds up the finish. Slow connections get swapped out, and the best setup for each site
-  is remembered. Torrents pull from trackers, the DHT, peer exchange, your local network and web
-  seeds all at once.
-- **The interface:** the mascot's open mouth shows what's being eaten and the time left. The
-  download list puts every time left in large type on the right, and clicking a download opens it:
-  a large countdown first, then the chunk map, the latest decisions and speed. The detail sits a
-  tab away in **Under the hood** (connections, swarm, trackers, server addresses) and **Decisions**
-  (the full log). It follows your system's light or dark mode and folds to a single column on a
-  phone.
-- **Appetite:** **Nibble**, **Feast** or **Gorge** (the default; the same as polite / fast /
-  greedy). Switched under the mascot.
-- **Keys:** `/` to paste, `j`/`k` to move through downloads, `space` to pause or resume, `p` to
-  play, `1`–`4` for the tabs.
+Most download managers ask a server for a file. Glutton asks for it up to 128 times at once,
+from every address the server answers to, keeps the fastest connections, shoots the slow ones,
+and hands their leftovers to whoever is eating fastest. It asks three different DNS services
+where the server *really* is. It races the last pieces of a torrent on four peers at once and
+cancels the losers. It reads a zip file's table of contents from across the internet so it only
+has to swallow the parts you want.
 
-![Glutton downloading three files: the mascot's mouth shows the time left, the list shows each download's time left, and the open download shows its chunk map](docs/glutton.png)
+It's the reason servers have rate limits. It respects them anyway: getting banned is slower.
+
+Links, YouTube, magnets, torrents, Metalinks and the insides of zip files. One small program,
+zero dependencies, and it shows you every bite.
+
+**[Download it for Windows, Mac or Linux](../../releases/latest)** &nbsp;·&nbsp;
+[How the greed works](#how-the-greed-works) &nbsp;·&nbsp; [Benchmarks](#benchmarks) &nbsp;·&nbsp;
+[Is this allowed?](#is-this-allowed)
+
+![Glutton eating four Linux ISOs at once. The open one has 128 connections, its chunk map is full of pink squares being written at the same time, and the latest moves read: a finished connection took 2.5 MB of a slow one's piece, and a slow connection was replaced](docs/glutton.png)
+
+## The first ten seconds of a download
+
+| When | What Glutton is doing |
+|---|---|
+| 0 ms | Asks for the whole file and **starts writing the bytes that come back**. Other tools spend this round trip just asking how big the file is. |
+| 0 ms | Asks your DNS, Cloudflare's and Google's where the server lives. CDNs often give each of them a different answer, and every address becomes a target. |
+| 0 ms | Reads the reply's headers for mirrors (RFC 6249) and a checksum (RFC 9530), and looks for a `SHA256SUMS` file sitting next to the download. |
+| ~0.3 s | 16 connections, each taking a slice of whatever has the longest time left. |
+| 1–6 s | Every few round trips it measures. While speed keeps climbing more than 6%, it **doubles**: 16, 32, 64, 128. When doubling stops paying, it adds an eighth at a time, and backs off if speed drops. |
+| any time | A connection doing less than 40% of the median, with more than 4 seconds of work left, is **closed and replaced**. Fresh connections often land on a better route. |
+| any time | A connection that finishes early **steals** half-eaten work from the slowest one, split so both finish at the same instant. |
+| the end | No merge step: every connection wrote straight into its place in a pre-allocated file. Glutton verifies the checksum, then **remembers how many connections this server liked**, so the next download starts there. |
+
+You can watch all of it happen: the chunk map shows every byte being eaten, and the
+**Decisions** tab logs every choice in plain words ("Replaced slow connection #18 (7.8 KB/s vs
+29.3 KB/s median) — a fresh one may get a better route").
 
 <p>
   <img src="docs/glutton-dark.png" width="49%" alt="Glutton in dark mode">
-  <img src="docs/zip-xray.png" width="49%" alt="Looking inside a zip and picking files">
+  <img src="docs/youtube.png" width="49%" alt="A YouTube download, with video and sound streams eaten side by side">
 </p>
 
-## The toolkit
+## Benchmarks
 
-| Tool | What it does | Based on |
+![A bar chart: curl and wget take 100.1 seconds, a 16-way fixed split 85.6 seconds, an 8-way fixed split between 13.1 and 170.9 seconds, and Glutton 7.6 seconds, or 7.2 once it remembers the host](docs/benchmark.png)
+
+| Method | Time | Speed | vs curl |
+|---|---:|---:|---:|
+| curl (1 connection) | 100.1 s | 4.0 MB/s | 1.0× |
+| wget (1 connection) | 100.1 s | 4.0 MB/s | 1.0× |
+| Classic 8-way fixed split | 13.1 s to 170.9 s | 2.3 to 30.5 MB/s | 0.6× to 7.6× |
+| Classic 16-way fixed split | 85.6 s | 4.7 MB/s | 1.2× |
+| **Glutton, first visit to the server** | **7.6 s** | **52.7 MB/s** | **13.2×** |
+| **Glutton, server remembered** | **7.2 s** | **55.7 MB/s** | **13.9×** |
+
+A 400 MB file over a simulated 64 MB/s line where each connection is capped at 4 MB/s (typical of
+real servers), 15% of connections land on a 300 KB/s route, and every request has 40 ms of
+latency. The theoretical best is 6.3 s. Every result was checked with SHA-256, and you can rerun
+it all with `test/bench/`.
+
+Fixed splitting is a lottery: one piece lands on a slow route and the whole file waits for it
+(171 s in one run, 13 s in the next). Glutton re-splits that piece within seconds, so it doesn't
+care which route it gets.
+
+It also passed, with verified checksums: a server without range support, an unknown file size, a
+server that allows only 5 connections (Glutton settled at exactly 5), connections cut at random,
+a dead mirror, a mirror serving a *different* file, Ctrl+C and resume, a restart mid-download,
+and a speed limit.
+
+## Appetite
+
+There are three settings, under the mascot. The default is the one you'd expect.
+
+| | Nibble | Feast | **Gorge** (default) |
+|---|---|---|---|
+| Connections per file | up to 8 | up to 32 | **up to 128**, spread over every address the server has |
+| Starts with | 4 | 8 | 16 |
+| Keeps doubling while speed rises more than | 25% | 15% | 6% |
+| Replaces connections slower than | 15% of the median | 25% | 40% |
+| Gives up on a silent connection after | 30 s | 20 s | 10 s |
+| Smallest piece it bothers to split | 512 KB | 128 KB | 64 KB |
+| Torrent peers | 80 | 200 | 500, dialling 100 at once |
+| Requests in flight per peer | 8+ | 16+ | 48+ (about 2 s of data) |
+| Peers racing each final torrent block | 2 | 2 | 4 |
+| Web-seed connections per torrent | 2 | 4 | 8 |
+| Measured: 400 MB, 1 MB/s per connection | 51.1 s | 18.6 s | **10.6 s** |
+
+## Everything it eats
+
+| | What it does | Built on |
 |---|---|---|
-| **Mirror hunter** | Servers that know other copies of the file advertise them in headers. Glutton reads them and downloads from all at once. | Metalink/HTTP, RFC 6249 (`Link: rel=duplicate`) |
-| **Automatic checksums** | Verifies the finished file without being asked, using whatever the server published: a `Repr-Digest` or `Digest` header, Google Cloud's hash header, or a `SHA256SUMS` / `file.sha256` file next to the download. The download’s **Under the hood** tab says which source was used. | RFC 9530, RFC 3230 |
-| **Metalink** | Open a `.meta4`/`.metalink` file or link: every mirror, the checksum and per-piece hashes come in at once. | RFC 5854 |
-| **Self-repair** | With per-piece hashes, a corrupted chunk (say, from a bad mirror) is found and re-downloaded on its own, not the whole file. | Metalink piece hashes |
-| **Edge hunt** | Asks your system DNS plus Cloudflare's and Google's DNS-over-HTTPS for a server's addresses (different resolvers often return different CDN edges). It measures each address and steers new connections to the fastest. | DoH JSON APIs |
-| **Instant start** | The first request already downloads data instead of only asking for the size, saving a round trip. | HTTP open-ended ranges |
-| **Stream while downloading** | **Play** opens the file in a browser tab while it downloads. Seek anywhere and Glutton opens a connection at exactly that point (HTTP) or fetches those pieces first (torrents). The stream address also works in VLC. | Range-serving player plus engine priority |
-| **Zip X-ray** | Paste a `.zip` link and choose **Look inside this zip**: Glutton reads the archive's table of contents with a couple of tiny requests. Pick files, and only those bytes are downloaded, using parallel connections for big ones. | A ZIP's central directory sits at its end |
-| **Link grabber** | Paste a web page or directory listing and choose **Find files on this page**: every downloadable file, grouped by type with sizes. Tick some, or a whole category, and download. | Page parsing plus parallel HEAD requests |
-| **Link patterns** | `photo[001-250].jpg`, `disk-[a-f].img`, `{amd64,arm64}/setup.exe` expand into every link. | curl-style globbing |
-| **Already have it** | If a file's checksum matches one you downloaded before, it's reused instantly (hard-linked when possible) instead of downloaded again. | SHA-256 index |
-| **Unpack** | **Extract** on finished .zip / .tar / .tar.gz / .tgz / .tar.bz2 / .gz files, or turn on automatic unpacking. Paths that try to escape the folder are blocked. | Go standard library |
-| **Torrent file picker** | Tick only the files you want from a multi-file torrent. Pieces shared with unticked files are handled correctly. | Piece-to-file mapping |
-| **YouTube** | Paste a video, short or playlist link. Glutton gets the video and sound streams with its many-connection engine, then joins them into one file without re-encoding. **Choose quality** lists every resolution with its size. | yt-dlp, ffmpeg |
-| **LAN discovery** | Finds peers on your own network in the same swarm, for LAN-speed transfers. | BEP 14 |
-
-The tools that make extra requests (mirror hunt, checksum hunt, edge hunt) can be turned off in
-Settings → Smarts.
+| **Links** | Splits across adaptive connections, steals work, replaces slow routes, learns each server. | HTTP ranges, `If-Range` |
+| **YouTube** | Video, Shorts and playlists, up to 8K. Video and sound are separate streams, so it eats both at once in 10 MB bites (YouTube throttles bigger ones) and joins them without re-encoding. | yt-dlp, Deno, ffmpeg (installed for you) |
+| **Torrents & magnets** | A complete BitTorrent client, written from scratch: trackers, DHT, peer exchange, your local network and web seeds, all at once. | BEP 3, 5, 6, 9, 10, 11, 14, 15, 19, 47 |
+| **Zip X-ray** | Reads a remote zip's table of contents in two tiny requests. Pick files; only their bytes are downloaded. | The ZIP central directory |
+| **Link grabber** | Paste a web page: every downloadable file on it, grouped by type, with sizes. | Page parsing, parallel HEAD |
+| **Patterns** | `photo[001-250].jpg`, `disk-[a-f].img`, `{amd64,arm64}/setup.exe` | curl-style globs |
+| **Mirror hunter** | Servers that know other copies say so in their headers. Glutton listens, and eats from all of them. | RFC 6249, Metalink (RFC 5854) |
+| **Edge hunter** | Three DNS resolvers, every CDN edge they mention, each one timed, new connections sent to the fastest. | DNS-over-HTTPS |
+| **Automatic checksums** | Verifies the file against whatever the server published, without being asked. | RFC 9530, RFC 3230, `x-goog-hash`, `SHA256SUMS` |
+| **Self-repair** | With per-piece hashes, a corrupted chunk (say, from a bad mirror) is re-fetched alone. | Metalink piece hashes |
+| **Play while eating** | Play a video while it downloads. Seek anywhere, and a connection opens exactly there. | Range-serving player + engine priority |
+| **Already ate that** | A file whose checksum matches one you already have is reused instantly. | SHA-256 index, hard links |
+| **Copy as cURL** | Paste a request copied from your browser's DevTools, and downloads that need your login just work. | bash and cmd formats |
 
 ![The link grabber listing every file on a page, grouped by type](docs/link-grabber.png)
 
-## Quick start
+## How the greed works
 
-Download Glutton for your computer from the [latest release](../../releases/latest) and open it
-like any other app. It opens in its own window, and closing the window quits it. Anything
-unfinished carries on the next time you open it.
+For the people who scrolled straight here.
+
+### Splitting by time left, not by size
+
+When a connection frees up, IDM halves the *largest* remaining piece. Glutton splits the piece
+with the **longest time left** (bytes remaining ÷ that connection's measured speed), and it picks
+the split point so the old and new connection **finish at the same moment**, including the time
+the new one spends connecting:
+
+```
+victim speed v, newcomer speed n (the median), bytes left R, connection setup time t
+
+the victim keeps x bytes, where   x / v  =  (R − x) / n  +  t
+                                  x      =  v · (R/n + t) / (1 + v/n)
+```
+
+`x` is clamped to 10–90% of the piece and aligned to 64 KB, and the split is skipped when the
+victim will finish within two setups anyway. A slow connection gives up most of its piece; a fast
+one barely notices.
+
+### Finding the right number of connections
+
+There's no "connections" setting to guess. Glutton runs something like TCP slow start on
+throughput: every measurement window (10 × the round-trip time, between 1.2 and 6 s) it compares
+speed with the last window. It doubles while the gain beats the appetite's threshold, then probes
+upward by an eighth at a time, rolls back any addition that made things worse, holds for 20 s and
+tries again. On a `429` or `503` it settles just below the number of connections the server
+accepted, honours `Retry-After`, and stays there.
+
+The best count for each server is saved, so the second download from a site starts where the
+first one ended up.
+
+### Every edge of the CDN
+
+In Gorge, new connections rotate across every IP address the server's hostname resolves to, from
+your DNS plus Cloudflare's and Google's DNS-over-HTTPS. Each address keeps its own speed
+statistics, and new connections go to whichever is fastest. Per-IP limits stop mattering, and so
+does one overloaded front end.
+
+### Small things that add up
+
+- **HTTP/2 is off on purpose.** Over HTTP/2, Go and browsers multiplex every request onto *one*
+  TCP connection, which quietly turns 128 connections back into one.
+- **4 MB socket receive buffers**, for fast links to far-away servers.
+- **The probe is the first connection.** The opening request asks for `bytes=0-` and keeps
+  reading, instead of being thrown away after the headers.
+- **No merge step.** Space is reserved up front, and every connection writes at its own offset.
+- **Safe resume.** `If-Range` with the ETag or Last-Modified catches a file that changed on the
+  server, instead of stitching two versions together.
+- **Stalled connections** (no bytes for 10 s in Gorge) are cut and redialled.
+
+### The BitTorrent engine
+
+Written from scratch on Go's standard library, with no libtorrent:
+
+- **Peers from everywhere at once:** HTTP and UDP trackers (BEP 15) plus a refreshed list of
+  public ones, the Mainline DHT (BEP 5, 8 parallel lookups, re-searched every 90 s while short of
+  peers), peer exchange (BEP 11), local-network discovery (BEP 14), incoming connections, and a
+  router port opened over UPnP. Private torrents get trackers only, as their rules require.
+- **Magnets:** metadata fetched from several peers in parallel (BEP 9, 10) and checked against the
+  info hash.
+- **Encryption first:** MSE/PE (Diffie-Hellman key exchange, RC4) with fallback to plain, which
+  reaches peers that only accept encryption.
+- **Piece picking:** rarest first, finishing started pieces before new ones, request queues sized
+  to each peer's speed, snubbed peers' requests reassigned, the Fast extension (BEP 6), and an
+  endgame that races the last blocks on up to four peers and cancels the losers.
+- **Web seeds** (BEP 19) fill the pieces the swarm lacks, from the end of the file inwards.
+- **Tit-for-tat:** while downloading, it uploads to the peers that give it the most, plus one
+  rotating slot to find better partners. Generosity, strictly as a means to an end.
+- **Integrity:** every piece is SHA-1 checked; a peer that sends bad data is banned. Padding files
+  (BEP 47) and picking individual files from a torrent are handled properly.
+
+Not yet: uTP, and BitTorrent v2-only torrents.
+
+### By the numbers
+
+About 14,500 lines of Go plus 1,500 lines of tests, and zero third-party packages. The interface is one HTML
+file compiled into the program, and the whole thing is a single executable of about 9 MB.
+
+## Is this allowed?
+
+**Is it rude?** A little. But everything Glutton does is plain HTTP that servers already offer:
+byte ranges they advertise, addresses their own DNS hands out, mirrors they list in their own
+headers. When a server says *stop* (`429` or `503`), Glutton stops at exactly the number it was
+allowed and waits as long as it's told. If you'd rather be a guest than a glutton, choose
+**Nibble**.
+
+**Is it legal?** Downloading is as legal as the thing you download. Glutton doesn't break DRM,
+get around paywalls, or sign in as anyone. YouTube videos that need an account, like age-restricted,
+private and members-only ones, won't download. Only take what you have the right to.
+
+**Does it give back on torrents?** While it downloads, yes: tit-for-tat is how it gets fed faster.
+When it's done, it stops by default. To keep sharing, set a ratio in Settings; private trackers
+expect it and ban accounts that don't.
+
+**Does it phone home?** No. No account, no telemetry, no update checks. It only contacts what you
+ask it to download, and, once, the official release pages of its YouTube components. See
+[SECURITY.md](SECURITY.md).
+
+## How it compares
+
+| | Glutton | Surge | IDM | aria2 |
+|---|---|---|---|---|
+| Runs on | Windows, Mac, Linux | Windows, Mac, Linux | Windows | Everywhere (command line) |
+| Interface | Its own window, plus a terminal mode | Terminal (TUI) | Desktop | Command line |
+| Splitting | By time left, uneven split | Work stealing | Halves the largest piece | Fixed minimum split size |
+| Connection count | Found automatically, remembered per server | Adaptive | You set it | You set it |
+| Mirrors | Yes, with failover | Yes | No | Yes (Metalink) |
+| BitTorrent | Yes: magnets, DHT, PEX, LSD, web seeds, encryption | No | No | Yes |
+| YouTube | Yes, any quality, playlists | No | Yes | No |
+| Peek inside remote zips | Yes | No | No | No |
+| Price | Free, MIT | Free, MIT | Paid | Free, GPL |
+
+## Get it
 
 | Your computer | Download | Then |
 |---|---|---|
@@ -64,233 +243,83 @@ unfinished carries on the next time you open it.
 | Ubuntu, Debian, Mint | `glutton_…_amd64.deb` | Open it to install, then find Glutton in your apps. |
 | Other Linux | `glutton-…-Linux-x64.tar.gz` | Unpack it and run `./glutton`; it adds itself to your app menu. |
 
-To make sure a download is the genuine one, see [Checking a download](SECURITY.md#checking-a-download).
+Every file in a release has a SHA-256 checksum and a signed record of the GitHub build that made
+it, so you can [check that a download is genuine](SECURITY.md#checking-a-download).
 
 **About the Windows SmartScreen warning:** until Glutton's releases are code-signed (see
 [CODE_SIGNING.md](CODE_SIGNING.md)), Windows may say it "protected your PC" the first time,
 because it hasn't seen this file before. Choose **More info**, check that the app is Glutton, and
 choose **Run anyway**.
 
-The window is drawn by Chrome, Edge, Brave or Chromium in app mode, with a private profile of its
-own: no tabs, no address bar, nothing shared with your everyday browsing. Every Windows 10 and 11
-PC has Edge. Without any of these, Glutton opens in your default browser instead.
+Glutton opens in its own window (drawn by Chrome, Edge, Brave or Chromium in app mode, with a
+private profile, so it never sees your normal browsing). Every Windows 10 and 11 PC has Edge;
+without any of them, Glutton opens in your default browser instead. Closing the window quits it,
+and anything unfinished carries on next time.
 
-Paste a link and press Enter.
+## Using it
 
-**Getting around the list:** Shift-click picks a range of downloads, Ctrl-click (⌘-click on a Mac)
-adds or drops one, and right-click opens a menu for whatever is picked: pause, resume, copy links,
-remove from the list, or delete from disk. `Delete` removes, `Shift+Delete` deletes from disk,
-`Ctrl+A` picks everything shown, and `Ctrl+F` (⌘F) searches by name, link or channel.
+Paste a link and press Enter. That's it. The rest is for when you want more.
 
-### Downloads that need your login
+- **Keys:** `/` to paste, `j`/`k` to move, `space` to pause or resume, `p` to play, `1`–`4` for the
+  tabs, `Ctrl+F` (`⌘F`) to search.
+- **Several at once:** Shift-click picks a range, Ctrl-click (⌘-click) adds one, right-click for
+  pause, resume, copy links, remove, or delete from disk. `Delete` removes, `Shift+Delete` deletes
+  the files too.
+- **Downloads that need your login:** in your browser's DevTools, open Network, right-click the
+  request, choose **Copy as cURL**, and paste it into Glutton. It keeps the cookies, referer and
+  user agent, and drops the headers that would break split downloads.
+- **Browser extension** (Chrome, Edge, Brave, Firefox): unzip `Glutton-…-browser-extension.zip`
+  from a release and load it (Chrome: `chrome://extensions`, Developer mode, **Load unpacked**;
+  Firefox: `about:debugging`, **Load Temporary Add-on**). Paste the key from Glutton's Settings into
+  the extension's popup. Downloads then go to Glutton, and right-clicking any link offers
+  **Download with Glutton**. If Glutton isn't running, your browser downloads normally.
 
-In your browser's DevTools, open Network, right-click the request and choose **Copy as cURL**,
-then paste that into Glutton. It keeps the cookies, referer and user agent, and drops the headers
-that would break split downloads. Both bash and Windows cmd formats are understood.
+### YouTube
 
-### Browser extension (Chrome, Edge, Brave, Firefox)
+Press **Download** for the best quality that plays everywhere: H.264 with AAC sound in an MP4, up
+to 1080p. **Choose quality** lists every resolution YouTube has, with sizes (4K and up come as
+WebM), plus sound only as M4A or MP3. For a playlist, **Pick videos** lets you tick the ones you
+want. Pausing keeps your progress; resuming asks YouTube for fresh stream addresses, since they
+expire after a few hours.
 
-1. Chrome: go to `chrome://extensions`, turn on Developer mode, click **Load unpacked**, and choose the
-   `extension` folder. Firefox: go to `about:debugging` and choose **Load Temporary Add-on**.
-2. In Glutton, open **Settings** and copy the **Browser extension key**.
-3. Click the Glutton toolbar icon, paste the key, and click **Save and test**.
+YouTube needs three free components, and **Glutton installs them itself** the first time:
+[yt-dlp](https://github.com/yt-dlp/yt-dlp) reads the page, [Deno](https://deno.com) runs the
+JavaScript yt-dlp needs for YouTube, and [ffmpeg](https://ffmpeg.org) joins video and sound. Each
+comes from its project's official releases (ffmpeg from yt-dlp's builds on Windows and
+[Martin Riedl's build server](https://ffmpeg.martin-riedl.de) on Mac and Linux) and is checked
+against its published SHA-256 before use. Settings › YouTube components can update them, or
+check that each one runs and give you a report. If YouTube changes something, Glutton updates its
+copy of yt-dlp and tries again. Offline network? Set `GLUTTON_COMPONENTS_MIRROR`.
 
-The extension is in the `extension` folder of this repository, and each release also has it as
-`glutton-extension.zip` (unzip it, then load the folder).
+### Torrents
 
-Downloads now go to Glutton. If Glutton isn't running, the browser simply downloads the file itself.
-You can also right-click any link and choose **Download with Glutton**.
+Paste a magnet link, drop a `.torrent` on the window, or paste a link to one. Multi-file torrents
+let you tick only the files you want. In Settings, **Open magnet links with Glutton** sends your
+browser's magnet links here; they wait for you to press Download.
 
-## YouTube
-
-Paste a YouTube link and press **Download**. By default you get the best quality that plays
-everywhere: H.264 video with AAC sound in an MP4, up to 1080p. **Choose quality** offers every
-resolution YouTube has (4K and up come as WebM), sound only as M4A, or MP3. Paste a playlist and
-**Pick videos** lets you tick the ones you want. The default is in Settings › YouTube.
-
-YouTube sends HD video and its sound as two separate streams. Glutton downloads both at once,
-each across many connections in 10 MB requests (YouTube slows down bigger ones), then joins
-them. The chunk map shows the video stream first, then the sound. Pausing keeps your progress, and
-resuming asks YouTube for fresh stream addresses, because the old ones expire after a few hours.
-
-YouTube needs three free components. **Glutton installs them itself** the first time you download
-from YouTube (you'll see "Installing" with progress), or whenever you choose **Install all** in
-Settings › YouTube components:
-
-| Component | What for | Where Glutton gets it |
-|---|---|---|
-| [yt-dlp](https://github.com/yt-dlp/yt-dlp) | Reads the YouTube page and finds the streams | Its official GitHub release, checked against `SHA2-256SUMS` |
-| [Deno](https://deno.com) | The JavaScript runtime yt-dlp needs for YouTube | Its official GitHub release, checked against its `.sha256sum` |
-| [ffmpeg](https://ffmpeg.org) | Joins video and sound, or converts to MP3 | Windows: yt-dlp's FFmpeg builds. Mac and Linux: the newest release from [Martin Riedl's build server](https://ffmpeg.martin-riedl.de). Both checked against published SHA-256 sums |
-
-They go in the `tools` folder inside Glutton's data folder, and Glutton's own copies are used before
-any installed on your system, so an old system yt-dlp can't get in the way. **Update** fetches the
-newest release; **Check components** runs each one and gives you a report to copy. If YouTube
-changes something and reading a page fails, Glutton updates its copy of yt-dlp and tries again, and
-a failed download offers **Reinstall yt-dlp**. For networks without internet access, set
-`GLUTTON_COMPONENTS_MIRROR` to a mirror with the same layout.
-
-Age-restricted, private and members-only videos need a signed-in account and won't download.
-Only download videos you have the right to keep.
-
-In a terminal: `glutton https://youtu.be/… --quality 720` (`auto`, `best`, `2160` … `360`,
-`audio`, `mp3`).
-
-![A YouTube download: video and sound streams downloading side by side](docs/youtube.png)
-
-## Greedy mode
-
-| | Polite | Fast | Greedy (default) |
-|---|---|---|---|
-| Max connections per file | 8 | 32 | 128, spread across every IP address the server has |
-| Starting connections | 4 | 8 | 16, then doubles while speed rises more than 6% |
-| Replace a connection slower than | 15% of median | 25% | 40% |
-| Smallest piece it will split | 512 KB | 128 KB | 64 KB |
-| Torrent peers | 80 | 200 | 500, with 100 connection attempts at once |
-| Requests in flight per peer | 8+ | 16+ | 48+ (about 2 s of data) |
-| Endgame: peers racing each block | 2 | 2 | 4 |
-| Web-seed connections | 2 | 4 | 8 |
-
-Measured with each connection capped at 1 MB/s on a 64 MB/s line (400 MB file):
-Polite 51.1 s, Fast 18.6 s, **Greedy 10.6 s**.
-
-Greedy still stops when a server says no. A 429 or 503 reply caps the connection count at what the
-server accepted, because ignoring it gets your IP blocked, which is slower.
-
-## Torrents
-
-Paste a magnet link, click **Open .torrent**, drop a .torrent file on the page, or paste a link to
-one. In **Settings**, **Open magnet links with Glutton** makes your browser send magnet links to the
-app. They wait for you to press Download and never start on their own.
-
-What the BitTorrent engine does, all written from scratch:
-
-- **Finding peers from every source at once:**
-  - the torrent's own trackers (HTTP and UDP) plus a refreshed list of public trackers
-  - the Mainline DHT, searched with 8 parallel queries and re-searched every 90 s while short of peers
-  - peer exchange, peers' DHT ports, and incoming connections
-  - a port forwarded on your router through UPnP
-
-  Private torrents automatically get trackers only, as their rules require.
-- **Magnet links:** the metadata comes from several peers in parallel and is checked against the
-  info hash. It's saved, so a restart never fetches it again.
-- **Encryption:** encrypted connections are tried first, with automatic fallback to plain. This
-  reaches peers that only accept encryption and makes the traffic harder for ISPs to detect and slow
-  down. You can also set it to Require or Off.
-- **Piece picking:**
-  - rarest pieces first, finishing pieces already in progress before starting new ones
-  - in order instead, when you choose "play while downloading"
-  - request queues sized to each peer's measured speed
-  - peers that stop sending are snubbed and their requests reassigned
-  - in the endgame, the last blocks are raced on up to 4 peers, and the losers are cancelled
-- **Web seeds:** HTTP sources listed in the torrent, fetched in parallel runs of pieces. They fill the
-  pieces the swarm lacks, working from the end of the file.
-- **Tit-for-tat:** while downloading, Glutton uploads only to the peers that send it the most, plus
-  one rotating slot to find better partners. That's what gets you unchoked fastest.
-- **Integrity:** every piece is SHA-1 checked. A peer that sends bad data gets banned. Files already
-  on disk are recognised and reused.
-- **After downloading:** by default Glutton stops when done. To keep sharing, set "Keep sharing
-  until ratio" in Settings. Private trackers expect you to share back and may ban accounts that
-  don't.
-
-Not supported yet: uTP (peers are reached over TCP only) and BitTorrent v2-only torrents.
-
-## Running it differently
-
-- `glutton serve` runs Glutton in the background without a window, for a home server or NAS.
-  Add `--listen 0.0.0.0:7171` to use it from other devices (the page asks for the key from
-  `glutton token`), or `--open` to also open a window.
-- On Windows, `glutton-cli-windows-amd64.exe` is the same program built for terminals and scripts.
-- Messages are logged to `glutton.log` in the data folder.
-
-## Terminal
+### Terminal
 
 ```
 glutton https://example.com/big.iso                    # download here, with a progress bar
 glutton "magnet:?xt=urn:btih:…"                         # torrents too
-glutton ubuntu.iso.torrent                             # or a .torrent / .meta4 file
-glutton <url> -c 16 -o name.iso -d ~/Desktop           # 16 connections max, name, folder
-glutton <url> -m https://mirror2/big.iso -m https://mirror3/big.iso   # spread over mirrors
+glutton https://youtu.be/… --quality 720               # YouTube: auto, best, 2160…360, audio, mp3
+glutton <url> -c 16 -o name.iso -d ~/Desktop           # at most 16 connections, a name, a folder
+glutton <url> -m https://mirror2/big.iso               # add mirrors
 glutton <url> --checksum sha256:9f86d08…               # verify when finished
-glutton <url> --seq                                    # in order, so you can play it while it downloads
-glutton <url> --limit 5M                               # cap the speed
-glutton --curl "curl 'https://…' -H 'cookie: …'"       # use a copied browser request
-glutton add <url>                                      # send to the running app
-glutton peek https://example.com/big.zip               # list what's inside a remote zip
-glutton peek https://example.com/big.zip docs/a.pdf    # pull just that file out of it
+glutton <url> --seq                                    # in order, to play while it downloads
+glutton <url> --limit 5M                               # cap the speed, if you must
+glutton peek https://example.com/big.zip docs/a.pdf    # pull one file out of a remote zip
 glutton grab https://example.com/downloads/            # list every file linked from a page
+glutton add <url>                                      # hand a link to the running app
 glutton serve --listen 0.0.0.0:7171                    # no window, e.g. on a home server
-glutton token                                          # print the API key
 ```
 
-Press Ctrl+C to pause. Run the same command again to resume.
-
-## How it gets its speed
-
-These are the best ideas from Surge, IDM, aria2 and TCP congestion control, combined and improved:
-
-| Technique | Where it comes from | What Glutton does differently |
-|---|---|---|
-| Dynamic segmentation | IDM splits the largest remaining piece in half when a connection frees up | Glutton splits the piece with the **longest time left** (size ÷ that connection's speed), not the largest one. It also picks the split point so both connections should **finish at the same moment**, accounting for the new connection's setup time. A slow connection gives up most of its piece, a fast one very little. |
-| Work stealing, slow-worker handling | Surge | A connection running below 25% of the median speed with more than 4 s left is closed and reopened. A new connection often takes a better route or CDN node. Connections that go silent for 20 s are replaced. |
-| Adaptive connection count | Surge's adaptive concurrency | It ramps up like TCP slow start, doubling while throughput grows by more than 15%. Then it adds 2 at a time while gains stay above 5%, rolls back additions that hurt, and re-checks every 20 s. The evaluation window scales with measured latency. |
-| Per-server memory | aria2's server statistics | The best connection count for each host is saved. The next download from that host starts there instead of ramping up again. |
-| Respecting limits | aria2's `max-connection-per-server` | On a 429 or 503 reply, Glutton settles just below the number of connections the server accepted and honors `Retry-After`. You never have to configure this. |
-| Mirrors | Surge, aria2 metalink | Each new connection goes to the mirror with the best speed per connection. Failing mirrors cool down with exponential backoff. A mirror serving a different file (size mismatch) is dropped. |
-| Real parallel TCP | — | HTTP/2 is deliberately **off**. Go and browsers otherwise run every request over **one** TCP connection, which silently defeats multi-connection downloading. Sockets get 4 MB receive buffers for fast, long-distance links. |
-| No merge step | IDM merges parts at the end | Space is reserved up front and each connection writes directly to its place in the file, so finishing is a rename. |
-| Safe resume | — | `If-Range` with the ETag or Last-Modified date detects a file that changed on the server, instead of quietly producing a corrupt file. |
-
-## Measured
-
-The test server simulated a 64 MB/s line where each connection is capped at 4 MB/s (typical of real
-servers). 15% of connections landed on a 300 KB/s route and there was 40 ms of latency. The file
-was 400 MB, and every result was checked with SHA-256. You can run this yourself with `test/bench/`.
-
-| Method | Time | Speed | vs curl |
-|---|---:|---:|---:|
-| curl (1 connection) | 100.1 s | 4.0 MB/s | 1.0× |
-| wget (1 connection) | 100.1 s | 4.0 MB/s | 1.0× |
-| Classic 8-way fixed split | 13.1 s to 170.9 s | 2.3 to 30.5 MB/s | 0.6× to 7.6× |
-| Classic 16-way fixed split | 85.6 s | 4.7 MB/s | 1.2× |
-| **Glutton, first visit to the host** | **7.6 s** | **52.7 MB/s** | **13.2×** |
-| **Glutton, host learned** | **7.2 s** | **55.7 MB/s** | **13.9×** |
-
-The fixed-split rows show why fixed splitting fails. Its speed is a lottery: when one fixed piece
-lands on a slow route, the whole download waits for it (171 s in one run, 13 s in another). Glutton
-re-splits that piece within seconds, so its time stays steady. The theoretical best on this line
-is 6.3 s.
-
-Glutton also passed these failure scenarios with verified checksums: a server with no range support,
-an unknown file size, a server allowing only 5 connections (Glutton settled at exactly 5),
-connections cut at random, a dead mirror, a mirror serving a different file, Ctrl+C and resume,
-an app restart mid-download, and a speed limit.
-
-## How it compares
-
-| | Glutton | Surge | IDM | aria2 |
-|---|---|---|---|---|
-| Platforms | Win / Mac / Linux | Win / Mac / Linux | Windows only | All (command line) |
-| Interface | Web app + terminal | Terminal (TUI) | Desktop | Command line (+ third-party UIs) |
-| Splitting | By time left, uneven split | Work stealing | Halves the largest piece | Pieces with a minimum split size (20 MB default) |
-| Connection count | Found automatically, learned per host | Adaptive | You set it | You set it (`-x`, `-s`) |
-| Mirrors | Yes, with automatic failover | Yes | No | Yes (metalink) |
-| Paste a browser cURL command | Yes | Yes | No | No |
-| Listens on | 127.0.0.1 + key + rebinding guard | 0.0.0.0 + token by default | — | RPC only if enabled |
-| BitTorrent | Yes: magnet, DHT, PEX, web seeds, encryption | No | No | Yes |
-| Video sites | No | No | Yes | No |
-| Price | Free, source included | Free (MIT) | Paid | Free (GPL) |
-
-Gopeed (Go + Flutter) is the other notable open-source option. Its strengths are BitTorrent and
-JavaScript extensions, not raw HTTP speed.
-
-Not included yet: FTP, scheduling and extracting videos from sites. For video sites,
-`yt-dlp --downloader aria2c` is the usual route.
+Ctrl+C pauses. Run the same command again to resume. On Windows, use `glutton-cli.exe`.
 
 ## Where Glutton keeps its files
 
-Glutton follows each system's conventions, and **Settings › About Glutton** lists these folders
-with a button to open each one.
+Wherever your system expects them, and **Settings › About Glutton** lists each folder with a
+button to open it.
 
 | | Windows | macOS | Linux |
 |---|---|---|---|
@@ -299,47 +328,27 @@ with a button to open each one.
 | Window cache | `%LocalAppData%\Glutton\Window` | `~/Library/Caches/Glutton/Window` | `~/.cache/glutton/window` |
 | Logs | `%LocalAppData%\Glutton\Logs` | `~/Library/Logs/Glutton` | `~/.local/state/glutton` |
 
-Set `GLUTTON_HOME` to keep everything in one folder instead, for example on a USB stick.
-
-**Removing Glutton:** delete the program (or `sudo apt remove glutton`), then the folders above.
+`GLUTTON_HOME` puts everything in one folder instead, for example on a USB stick. To remove
+Glutton, uninstall it (or delete it), then these folders; the Windows uninstaller offers to do
+that part for you.
 
 ## Security
 
-Glutton listens only on your own computer, needs a random key for every request, collects
-nothing, and installs components only from their official releases after checking their
-checksums. [SECURITY.md](SECURITY.md) has the details, how to check a download, and how to report
-a problem.
+Glutton listens only on your own computer, needs a random key for every request, refuses other
+websites (including DNS-rebinding tricks), collects nothing, and runs without administrator
+rights. [SECURITY.md](SECURITY.md) has the details, how to check a download, and how to report a
+problem privately.
 
-## Build from source
-
-You need Go 1.24 or newer. There are no third-party packages.
+## Building, contributing
 
 ```
 go build -o glutton ./cmd/glutton
 go test -race ./...
-packaging/package.sh 2.5.0      # every download, into dist/
 ```
 
-[CONTRIBUTING.md](CONTRIBUTING.md) explains where everything is. To test torrents locally,
-`test/bench/btlab` runs a tracker and makes .torrent files; `test/bench/bench.py` is the speed
-benchmark against `test/bench/testserver`.
-
-## Releasing
-
-Add the version's changes to the top of [CHANGELOG.md](CHANGELOG.md), then either open
-**Actions › Release › Run workflow** on GitHub and type the version, or push a version tag:
-
-```
-git tag v2.5.0
-git push origin v2.5.0
-```
-
-GitHub Actions runs the tests, builds one download per system (the Mac one on a Mac, so it can be
-signed for local use and put in a disk image), records where each file was built, and publishes
-the release with a "which file do I need?" table and the changelog.
-
-Every push and pull request runs the tests on Linux, macOS and Windows.
+Go 1.24 or newer, nothing else. [CONTRIBUTING.md](CONTRIBUTING.md) explains where everything is,
+how to run the benchmark and the local torrent lab, and how releases are made.
 
 ## License
 
-The code is under the [MIT License](LICENSE).
+[MIT](LICENSE). Eat responsibly.

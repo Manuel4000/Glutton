@@ -25,6 +25,25 @@ packaging/package.sh 2.5.0             # every download, into dist/ (the Windows
 | `test/bench` | A throttled test server, a local torrent lab, and the speed benchmark |
 | `docs` | Screenshots for the README |
 
+## Benchmarks and the torrent lab
+
+- `test/bench/testserver` serves a file with per-connection speed caps, slow routes, latency and
+  dropped connections; `test/bench/bench.py ./glutton <url> <sha256>` compares Glutton with curl,
+  wget and fixed splits against it.
+- `test/bench/btlab tracker` runs a local tracker, and `btlab make -o x.torrent -tracker URL
+  -webseed URL FILE` makes torrents for it.
+
+## Releasing
+
+1. Add the version's changes to the top of `CHANGELOG.md`.
+2. On GitHub, open **Actions › Release › Run workflow** and type the version (like `2.6.0`), or
+   push a tag such as `v2.6.0`.
+
+The workflow builds one download per system (the Mac one on a Mac, so it can be signed for local
+use and put in a disk image), signs the Windows files when code signing is set up
+(`CODE_SIGNING.md`), records where each file was built, and publishes the release with a "which
+file do I need?" table and the changelog.
+
 ## Pull requests
 
 - Run `gofmt` and `go test -race ./...` before sending.
