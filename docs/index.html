@@ -355,6 +355,24 @@ footer a { color: var(--teeth); }
     <p class="note">The theoretical best is 6.3 s. A fixed split is a lottery: one piece on a slow route
       and the whole file waits for it. Every result was checked with SHA-256, and you can rerun it
       with <code>test/bench/</code> in the repository.</p>
+    <h3 style="margin-top:2.4em">Against Gopeed</h3>
+    <p>The same file and servers, on GitHub's machines, against Gopeed v2.0.0 built from its source.
+      Median of 3 runs, every file checked with SHA-256.</p>
+    <div class="table-scroll">
+      <table>
+        <thead><tr><th></th><th class="us">Glutton</th><th>Gopeed, its default (16)</th><th>Gopeed, 128 connections</th></tr></thead>
+        <tbody>
+          <tr><th>15% of connections on a slow route</th><td class="us"><b>7.5 s</b></td><td>12.3 s</td><td>8.4 s</td></tr>
+          <tr><th>Clean server</th><td class="us">6.7 s</td><td>6.7 s</td><td><b>6.4 s</b></td></tr>
+          <tr><th>Connections cut at random</th><td class="us"><b>6.7 s</b></td><td>9.8 s</td><td>7.3 s</td></tr>
+          <tr><th>Server allows 8 connections</th><td class="us"><b>14.4 s</b></td><td>16.9 s</td><td>71.7 s</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <p class="note">On a clean server Gopeed at 128 wins by 0.3 s, because Glutton spends a few round
+      trips finding out how many connections the server wants. That same caution keeps it to the
+      strict server's 8, where 128 from the start takes five times longer.
+      <a href="https://github.com/Manuel4000/Glutton/actions/runs/47375032603">The run</a>.</p>
   </div>
 </section>
 
@@ -381,15 +399,15 @@ footer a { color: var(--teeth); }
     <h2 id="compare">How it compares</h2>
     <div class="table-scroll">
       <table>
-        <thead><tr><th></th><th class="us">Glutton</th><th>IDM</th><th>aria2</th><th>Surge</th></tr></thead>
+        <thead><tr><th></th><th class="us">Glutton</th><th>Gopeed</th><th>IDM</th><th>aria2</th><th>Surge</th></tr></thead>
         <tbody>
-          <tr><th>Runs on</th><td class="us">Windows, Mac, Linux</td><td>Windows</td><td>Everywhere</td><td>Windows, Mac, Linux</td></tr>
-          <tr><th>Interface</th><td class="us">Its own window, plus a terminal mode</td><td>Desktop</td><td>Command line</td><td>Terminal</td></tr>
-          <tr><th>Connection count</th><td class="us">Found automatically, remembered per server</td><td>You set it</td><td>You set it</td><td>Adaptive</td></tr>
-          <tr><th>BitTorrent</th><td class="us">Yes, with magnets, DHT and web seeds</td><td>No</td><td>Yes</td><td>No</td></tr>
-          <tr><th>Files from inside remote zips</th><td class="us">Yes</td><td>No</td><td>No</td><td>No</td></tr>
-          <tr><th>Video sites</th><td class="us">Yes, via yt-dlp, any quality, playlists, HLS and DASH</td><td>Yes</td><td>No</td><td>No</td></tr>
-          <tr><th>Price</th><td class="us">Free, MIT</td><td>Paid</td><td>Free, GPL</td><td>Free, MIT</td></tr>
+          <tr><th>Runs on</th><td class="us">Windows, Mac, Linux</td><td>Windows, Mac, Linux, Android, iOS, web</td><td>Windows</td><td>Everywhere</td><td>Windows, Mac, Linux</td></tr>
+          <tr><th>Interface</th><td class="us">Its own window, plus a terminal mode</td><td>App, web UI</td><td>Desktop</td><td>Command line</td><td>Terminal</td></tr>
+          <tr><th>Connection count</th><td class="us">Found automatically, remembered per server</td><td>You set it (16 by default)</td><td>You set it</td><td>You set it</td><td>Adaptive</td></tr>
+          <tr><th>BitTorrent</th><td class="us">Yes, with magnets, DHT and web seeds</td><td>Yes, including uTP</td><td>No</td><td>Yes</td><td>No</td></tr>
+          <tr><th>Files from inside remote zips</th><td class="us">Yes</td><td>No</td><td>No</td><td>No</td><td>No</td></tr>
+          <tr><th>Video sites</th><td class="us">Yes, via yt-dlp, any quality, playlists, HLS and DASH</td><td>Through extensions</td><td>Yes</td><td>No</td><td>No</td></tr>
+          <tr><th>Price</th><td class="us">Free, MIT</td><td>Free, GPLv3</td><td>Paid</td><td>Free, GPL</td><td>Free, MIT</td></tr>
         </tbody>
       </table>
     </div>

@@ -79,6 +79,27 @@ Fixed splitting is a lottery: one piece lands on a slow route and the whole file
 (171 s in one run, 13 s in the next). Glutton re-splits that piece within seconds, so it doesn't
 care which route it gets.
 
+### Against Gopeed
+
+Same 400 MB file, same simulated servers, on GitHub's machines, with
+[Gopeed](https://github.com/GopeedLab/gopeed) v2.0.0 built from its source. Median of 3 runs,
+taking turns to go first, every file checked against its SHA-256. Glutton started fresh each
+time, with nothing remembered about the server.
+([The run](https://github.com/Manuel4000/Glutton/actions/runs/47375032603), and
+[the script](test/bench/compare.py): rerun it from Actions › Compare with Gopeed.)
+
+| Situation | Glutton | Gopeed (its default, 16 connections) | Gopeed, 128 connections | curl |
+|---|---:|---:|---:|---:|
+| 15% of connections on a slow route | **7.5 s** | 12.3 s | 8.4 s | 100.1 s, or over 10 minutes when it landed on the slow route |
+| Clean server, nothing to outsmart | 6.7 s | 6.7 s | **6.4 s** | 100.1 s |
+| Connections cut at random | **6.7 s** | 9.8 s | 7.3 s | failed every time |
+| Server allows 8 connections, says 429 above that | **14.4 s** | 16.9 s | 71.7 s | 100.1 s |
+
+On a clean server, Gopeed at 128 connections wins by 0.3 s: it starts at 128, while Glutton
+spends a few round trips finding out how many the server wants. The same caution is why
+Glutton keeps to the strict server's 8, where 128 connections from the start take five times
+longer. The theoretical best is 6.3 s for the first three and 12.5 s for the strict server.
+
 Newer tricks, measured against the test servers in `internal/engine`:
 
 | Situation | Result |
@@ -324,7 +345,7 @@ ask it to download, and, once, the official release pages of its video component
 | Price | Free, MIT | Free, GPLv3 | Free, MIT | Paid | Free, GPL |
 
 Gopeed's column comes from its README and source code (v2.0.0). Head to head on the same test
-servers: see [Benchmarks](#benchmarks).
+servers: see [Against Gopeed](#against-gopeed).
 
 ## Get it
 

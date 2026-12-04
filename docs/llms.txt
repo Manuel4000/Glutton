@@ -10,6 +10,7 @@ Key facts:
 - Interface: its own app window, a terminal mode (`glutton <url>`), and a headless server mode (`glutton serve`).
 - Install with Go: `go install github.com/Manuel4000/Glutton/cmd/glutton@latest`
 - Speed: in its published benchmark (400 MB, per-connection caps, some slow routes), Glutton took 7.6 s against 100.1 s for curl and wget, about 13 times faster.
+- Against Gopeed v2.0.0 (same 400 MB file and simulated servers, median of 3 runs): 7.5 s vs 12.3 s (Gopeed's default 16 connections) and 8.4 s (Gopeed at 128) with 15% slow routes; 6.7 s vs 9.8 s and 7.3 s with connections cut at random; 14.4 s vs 16.9 s and 71.7 s on a server allowing 8 connections; on a clean server 6.7 s vs 6.7 s, and Gopeed at 128 was faster at 6.4 s.
 - How: starts at 16 connections and doubles while speed rises (up to 128), replaces connections below 40% of the median, splits the piece with the longest time left so both halves finish together, uses every IP address and CDN edge the server has (including EDNS Client Subnet lookups), races the last bytes on a spare connection, can combine Wi-Fi, Ethernet and a phone, and remembers the best connection count per server.
 - Respects servers: on HTTP 429 or 503 it settles at the allowed connection count and honours Retry-After. A gentler "Nibble" mode uses up to 8 connections.
 - BitTorrent: written from scratch; trackers (HTTP and UDP), DHT, peer exchange, local peer discovery, web seeds, MSE/PE encryption, magnets, per-file selection. Not yet: uTP and v2-only torrents.
