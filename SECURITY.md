@@ -37,7 +37,7 @@ Get-FileHash .\Glutton-2.5.0-Windows-x64-Setup.exe  # Windows PowerShell; compar
 Every file also has a signed attestation recording the GitHub workflow and commit that built it:
 
 ```
-gh attestation verify Glutton-2.5.0-Windows-x64-Setup.exe --repo OWNER/glutton
+gh attestation verify Glutton-2.5.0-Windows-x64-Setup.exe --repo Manuel4000/Glutton
 ```
 
 Until code signing is set up ([CODE_SIGNING.md](CODE_SIGNING.md)), Windows SmartScreen and macOS

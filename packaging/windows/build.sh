@@ -10,6 +10,10 @@ HOME_URL="${3:-https://github.com/}"
 cd "$(dirname "$0")/../.."
 LD="-s -w -X main.version=$V"
 name() { [ "$1" = arm64 ] && echo ARM64 || echo x64; }
+# zip, or 7-Zip where there is no zip (Git Bash on Windows)
+zipdir() { # zipdir <archive> <folder>, run inside the folder's parent
+  if command -v zip >/dev/null; then zip -qr "$1" "$2"; else 7z a -tzip -bso0 -bsp0 "$1" "$2"; fi
+}
 
 case "$stage" in
 exes)
@@ -34,7 +38,7 @@ package)
   fi
   for arch in amd64 arm64; do
     n=$(name $arch)
-    (cd "build/windows-$arch" && zip -qr "../../dist/Glutton-$V-Windows-$n-portable.zip" Glutton)
+    (cd "build/windows-$arch" && zipdir "../../dist/Glutton-$V-Windows-$n-portable.zip" Glutton)
     if [ -n "$iscc" ]; then
       src=$(cd "build/windows-$arch/Glutton" && pwd -W 2>/dev/null || pwd)
       out=$(cd dist && pwd -W 2>/dev/null || pwd)
