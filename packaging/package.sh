@@ -1,6 +1,7 @@
 #!/bin/sh
 # Builds every download for one version into dist/, one file per system.
-#   packaging/package.sh 2.4.0 [homepage-url]
+#   packaging/package.sh 2.5.0 [homepage-url]
+# ONLY=windows,linux,macos,extension builds just those.
 # On a Mac it also makes the disk image (.dmg) and a universal app; elsewhere it makes
 # one Mac zip per processor.
 set -eu
@@ -8,27 +9,21 @@ V="${1:?usage: packaging/package.sh VERSION [HOMEPAGE]}"
 HOME_URL="${2:-https://github.com/}"
 cd "$(dirname "$0")/.."
 OUT=dist
-rm -rf "$OUT" build
+[ -n "${KEEP:-}" ] || rm -rf "$OUT" build
 mkdir -p "$OUT" build
 LD="-s -w -X main.version=$V"
 build() { CGO_ENABLED=0 GOOS=$1 GOARCH=$2 go build -trimpath -ldflags="$LD $3" -o "$4" ./cmd/glutton; }
 readme() { sed -e "s|@VERSION@|$V|" -e "s|@HOMEPAGE@|$HOME_URL|" packaging/README.txt > "$1"; }
 
-# Windows: version details and icon go into the .exe
-go run packaging/windows/winres/main.go -version "$V" >/dev/null
-for arch in amd64 arm64; do
-  name=x64; [ $arch = arm64 ] && name=ARM64
-  dir="build/windows-$arch/Glutton"
-  mkdir -p "$dir"
-  build windows $arch "-H windowsgui" "$dir/Glutton.exe"
-  build windows $arch "" "$dir/glutton-cli.exe"
-  readme "$dir/README.txt"
-  cp LICENSE "$dir/LICENSE.txt"
-  (cd "build/windows-$arch" && zip -qr "../../$OUT/Glutton-$V-Windows-$name.zip" Glutton)
-done
+# Windows: the installer (when Inno Setup is available) and a portable zip
+want() { [ -z "${ONLY:-}" ] || case ",$ONLY," in *",$1,"*) true;; *) false;; esac; }
+if want windows; then
+  packaging/windows/build.sh exes "$V" "$HOME_URL"
+  packaging/windows/build.sh package "$V" "$HOME_URL"
+fi
 
 # Linux: a .deb for Debian, Ubuntu and friends, and a .tar.gz for everything else
-for arch in amd64 arm64; do
+want linux && for arch in amd64 arm64; do
   name=x64; [ $arch = arm64 ] && name=ARM64
   bin="build/linux-$arch/glutton"
   mkdir -p "build/linux-$arch"
@@ -68,6 +63,7 @@ CONTROL
 done
 
 # macOS: Glutton.app (universal when lipo is available, which it is on a Mac)
+if want macos; then
 for arch in arm64 amd64; do build darwin $arch "" "build/glutton-darwin-$arch"; done
 mac() { # mac <binary> <label>
   d="build/mac-$2"; mkdir -p "$d"
@@ -90,10 +86,11 @@ else
   (cd build/mac-arm64 && zip -qry "../../$OUT/Glutton-$V-macOS-AppleSilicon.zip" Glutton.app README.txt LICENSE.txt)
   (cd build/mac-amd64 && zip -qry "../../$OUT/Glutton-$V-macOS-Intel.zip" Glutton.app README.txt LICENSE.txt)
 fi
+fi
 
 # The browser extension
-(cd extension && zip -qr "../$OUT/Glutton-$V-browser-extension.zip" .)
+want extension && (cd extension && zip -qr "../$OUT/Glutton-$V-browser-extension.zip" .)
 
-(cd "$OUT" && sha256sum * > SHA256SUMS 2>/dev/null || shasum -a 256 * > SHA256SUMS)
-rm -rf build
+(cd "$OUT" && rm -f SHA256SUMS && { sha256sum * > SHA256SUMS 2>/dev/null || shasum -a 256 * > SHA256SUMS; })
+[ -n "${KEEP:-}" ] || rm -rf build
 ls -l "$OUT"

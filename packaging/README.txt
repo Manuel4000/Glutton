@@ -7,9 +7,10 @@ unfinished carries on the next time you open it.
 
 Starting it
 -----------
-Windows   Double-click Glutton.exe. The first time, Windows SmartScreen may
-          say it protected your PC, because Glutton isn't signed with a paid
-          certificate: choose More info, then Run anyway.
+Windows   Run Glutton-...-Setup.exe to install it (no administrator rights
+          needed), or, from the portable zip, open Glutton.exe. Until
+          releases are code-signed, SmartScreen may warn the first time:
+          choose More info, then Run anyway.
 macOS     Drag Glutton into Applications, then right-click it and choose Open
           the first time.
 Linux     Install the .deb, or run ./glutton from the .tar.gz.

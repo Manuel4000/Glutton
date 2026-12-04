@@ -9,7 +9,7 @@ You need Go 1.24 or newer. There are no third-party packages.
 ```
 go build -o glutton ./cmd/glutton      # the program
 go test -race ./...                    # every test
-packaging/package.sh 2.4.0             # every download, into dist/
+packaging/package.sh 2.5.0             # every download, into dist/ (the Windows installer needs Inno Setup)
 ```
 
 ## Where things are

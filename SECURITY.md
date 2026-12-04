@@ -31,15 +31,16 @@ Each release lists every file's SHA-256 checksum in `SHA256SUMS`:
 ```
 sha256sum -c SHA256SUMS --ignore-missing          # Linux
 shasum -a 256 -c SHA256SUMS --ignore-missing      # macOS
-Get-FileHash .\Glutton-2.4.0-Windows-x64.zip      # Windows PowerShell; compare by eye
+Get-FileHash .\Glutton-2.5.0-Windows-x64-Setup.exe  # Windows PowerShell; compare by eye
 ```
 
 Every file also has a signed attestation recording the GitHub workflow and commit that built it:
 
 ```
-gh attestation verify Glutton-2.4.0-Windows-x64.zip --repo OWNER/glutton
+gh attestation verify Glutton-2.5.0-Windows-x64-Setup.exe --repo OWNER/glutton
 ```
 
-The Windows and Mac programs are not signed with paid certificates, so Windows SmartScreen and
-macOS Gatekeeper warn the first time you open them. The checksum and attestation above are how
-you can confirm the file is the one built from this source.
+Until code signing is set up ([CODE_SIGNING.md](CODE_SIGNING.md)), Windows SmartScreen and macOS
+Gatekeeper warn the first time you open Glutton, because they haven't seen the file before. The
+checksum and attestation above are how you can confirm the file is the one built from this
+source.

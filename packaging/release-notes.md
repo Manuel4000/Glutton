@@ -2,8 +2,9 @@
 
 | Your computer | Download |
 |---|---|
-| Windows (most PCs) | `Glutton-@VERSION@-Windows-x64.zip` |
-| Windows on ARM (Surface Pro X, Copilot+ PCs with Snapdragon) | `Glutton-@VERSION@-Windows-ARM64.zip` |
+| Windows (most PCs) | `Glutton-@VERSION@-Windows-x64-Setup.exe` |
+| Windows on ARM (Surface Pro X, Copilot+ PCs with Snapdragon) | `Glutton-@VERSION@-Windows-ARM64-Setup.exe` |
+| Windows, without installing | `Glutton-@VERSION@-Windows-x64-portable.zip` (`ARM64` for ARM) |
 | Mac (Apple Silicon or Intel) | `Glutton-@VERSION@-macOS.dmg` |
 | Ubuntu, Debian, Mint, Pop!_OS | `glutton_@VERSION@_amd64.deb` (`arm64` for ARM) |
 | Other Linux | `glutton-@VERSION@-Linux-x64.tar.gz` (`ARM64` for ARM) |

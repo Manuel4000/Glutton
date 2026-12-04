@@ -1,7 +1,8 @@
 name: Release
 
-# Push a tag like v2.4.0. This builds one download per system, records where each file was
-# built (GitHub artifact attestations), and publishes the release with notes from CHANGELOG.md.
+# Push a tag like v2.5.0. This builds one download per system, signs the Windows programs and
+# installer when code signing is set up (see CODE_SIGNING.md), records where each file was built
+# (GitHub artifact attestations), and publishes the release with notes from CHANGELOG.md.
 on:
   push:
     tags: ["v*"]
@@ -9,8 +10,83 @@ on:
 permissions:
   contents: read
 
+env:
+  # Code signing switches itself on once these repository variables exist (Settings › Secrets
+  # and variables › Actions › Variables), along with the SIGNPATH_API_TOKEN secret.
+  SIGN: ${{ vars.SIGNPATH_ORGANIZATION_ID != '' }}
+
 jobs:
-  windows-linux:
+  windows:
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - name: Inno Setup
+        run: |
+          if [ ! -f "/c/Program Files (x86)/Inno Setup 6/ISCC.exe" ]; then choco install innosetup --no-progress -y; fi
+      - name: Build the programs
+        run: packaging/windows/build.sh exes "${GITHUB_REF_NAME#v}" "https://github.com/$GITHUB_REPOSITORY"
+
+      - name: Upload the programs for signing
+        if: env.SIGN == 'true'
+        id: programs
+        uses: actions/upload-artifact@v4
+        with:
+          name: unsigned-programs
+          path: build/
+      - name: Sign the programs
+        if: env.SIGN == 'true'
+        uses: signpath/github-action-submit-signing-request@v1
+        with:
+          api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
+          organization-id: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
+          project-slug: ${{ vars.SIGNPATH_PROJECT_SLUG || 'glutton' }}
+          signing-policy-slug: ${{ vars.SIGNPATH_POLICY_SLUG || 'release-signing' }}
+          artifact-configuration-slug: programs
+          github-artifact-id: ${{ steps.programs.outputs.artifact-id }}
+          wait-for-completion: true
+          output-artifact-directory: signed-programs
+      - name: Use the signed programs
+        if: env.SIGN == 'true'
+        run: cp -R signed-programs/. build/
+
+      - name: Build the installers and portable zips
+        run: packaging/windows/build.sh package "${GITHUB_REF_NAME#v}" "https://github.com/$GITHUB_REPOSITORY"
+
+      - name: Upload the installers for signing
+        if: env.SIGN == 'true'
+        id: installers
+        uses: actions/upload-artifact@v4
+        with:
+          name: unsigned-installers
+          path: dist/*-Setup.exe
+      - name: Sign the installers
+        if: env.SIGN == 'true'
+        uses: signpath/github-action-submit-signing-request@v1
+        with:
+          api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
+          organization-id: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
+          project-slug: ${{ vars.SIGNPATH_PROJECT_SLUG || 'glutton' }}
+          signing-policy-slug: ${{ vars.SIGNPATH_POLICY_SLUG || 'release-signing' }}
+          artifact-configuration-slug: installers
+          github-artifact-id: ${{ steps.installers.outputs.artifact-id }}
+          wait-for-completion: true
+          output-artifact-directory: signed-installers
+      - name: Use the signed installers
+        if: env.SIGN == 'true'
+        run: cp -R signed-installers/. dist/
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dist-windows
+          path: dist/
+
+  linux:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -18,11 +94,11 @@ jobs:
         with:
           go-version-file: go.mod
       - run: go test ./...
-      - run: packaging/package.sh "${GITHUB_REF_NAME#v}" "https://github.com/$GITHUB_REPOSITORY"
-      - run: rm -f dist/*macOS* dist/SHA256SUMS # the Mac files come from the Mac job
+      - run: ONLY=linux,extension packaging/package.sh "${GITHUB_REF_NAME#v}" "https://github.com/$GITHUB_REPOSITORY"
+      - run: rm -f dist/SHA256SUMS
       - uses: actions/upload-artifact@v4
         with:
-          name: dist-windows-linux
+          name: dist-linux
           path: dist/
 
   macos:
@@ -32,15 +108,15 @@ jobs:
       - uses: actions/setup-go@v5
         with:
           go-version-file: go.mod
-      - run: packaging/package.sh "${GITHUB_REF_NAME#v}" "https://github.com/$GITHUB_REPOSITORY"
-      - run: find dist -type f ! -name '*macOS*' -delete
+      - run: ONLY=macos packaging/package.sh "${GITHUB_REF_NAME#v}" "https://github.com/$GITHUB_REPOSITORY"
+      - run: rm -f dist/SHA256SUMS
       - uses: actions/upload-artifact@v4
         with:
           name: dist-macos
           path: dist/
 
   publish:
-    needs: [windows-linux, macos]
+    needs: [windows, linux, macos]
     runs-on: ubuntu-latest
     permissions:
       contents: write     # create the release
@@ -53,7 +129,7 @@ jobs:
           pattern: dist-*
           merge-multiple: true
           path: dist
-      - run: cd dist && sha256sum * > SHA256SUMS
+      - run: cd dist && rm -f SHA256SUMS && sha256sum * > SHA256SUMS
       - uses: actions/attest-build-provenance@v2
         with:
           subject-path: dist/*
@@ -61,9 +137,14 @@ jobs:
         run: |
           V="${GITHUB_REF_NAME#v}"
           sed -e "s|@VERSION@|$V|g" -e "s|@REPO@|$GITHUB_REPOSITORY|g" packaging/release-notes.md > notes.md
-          # this version's section of CHANGELOG.md
           awk -v v="$V" '/^## /{p = index($0, "## " v) == 1; next} p' CHANGELOG.md >> notes.md
       - name: Publish
         env:
           GH_TOKEN: ${{ github.token }}
         run: gh release create "$GITHUB_REF_NAME" dist/* --repo "$GITHUB_REPOSITORY" --title "Glutton ${GITHUB_REF_NAME#v}" --notes-file notes.md
+      - name: winget manifests
+        run: packaging/windows/winget.sh "${GITHUB_REF_NAME#v}" "$GITHUB_REPOSITORY" "${{ vars.WINGET_ID || 'Glutton.Glutton' }}" dist winget
+      - uses: actions/upload-artifact@v4
+        with:
+          name: winget-manifests
+          path: winget/

@@ -2,6 +2,16 @@
 
 All notable changes to Glutton. Versions follow [semantic versioning](https://semver.org).
 
+## 2.5.0
+
+- A Windows installer: `Glutton-…-Windows-x64-Setup.exe`. It installs for you only, with no
+  administrator prompt, adds Glutton to the Start menu (and the desktop if you like), registers
+  it in Settings › Apps with its icon and publisher, and uninstalls cleanly, asking whether to keep
+  your settings. The zip is still there for portable use, now named `-portable.zip`.
+- Release builds are ready for code signing through the SignPath Foundation (see
+  `CODE_SIGNING.md`); signing switches on once it's set up.
+- Each release also produces manifests for winget, Windows' package manager.
+
 ## 2.4.0
 
 - Downloads are now one file per system: a Windows zip, a Mac disk image, Linux `.deb` and

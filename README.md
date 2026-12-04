@@ -59,12 +59,17 @@ unfinished carries on the next time you open it.
 
 | Your computer | Download | Then |
 |---|---|---|
-| Windows | `Glutton-…-Windows-x64.zip` (`ARM64` for ARM PCs) | Unzip it and open **Glutton.exe**. The first time, SmartScreen may say it protected your PC, because Glutton isn't signed with a paid certificate: choose **More info › Run anyway**. |
+| Windows | `Glutton-…-Windows-x64-Setup.exe` (`ARM64` for ARM PCs) | Run it. It installs for you only, with no administrator prompt, adds Glutton to the Start menu, and can be removed from Settings › Apps. Prefer not to install? Use the `-portable.zip`. |
 | Mac | `Glutton-…-macOS.dmg` | Drag **Glutton** into Applications. The first time, right-click it and choose **Open**, because it isn't notarised by Apple. |
 | Ubuntu, Debian, Mint | `glutton_…_amd64.deb` | Open it to install, then find Glutton in your apps. |
 | Other Linux | `glutton-…-Linux-x64.tar.gz` | Unpack it and run `./glutton`; it adds itself to your app menu. |
 
 To make sure a download is the genuine one, see [Checking a download](SECURITY.md#checking-a-download).
+
+**About the Windows SmartScreen warning:** until Glutton's releases are code-signed (see
+[CODE_SIGNING.md](CODE_SIGNING.md)), Windows may say it "protected your PC" the first time,
+because it hasn't seen this file before. Choose **More info**, check that the app is Glutton, and
+choose **Run anyway**.
 
 The window is drawn by Chrome, Edge, Brave or Chromium in app mode, with a private profile of its
 own: no tabs, no address bar, nothing shared with your everyday browsing. Every Windows 10 and 11
@@ -312,7 +317,7 @@ You need Go 1.24 or newer. There are no third-party packages.
 ```
 go build -o glutton ./cmd/glutton
 go test -race ./...
-packaging/package.sh 2.4.0      # every download, into dist/
+packaging/package.sh 2.5.0      # every download, into dist/
 ```
 
 [CONTRIBUTING.md](CONTRIBUTING.md) explains where everything is. To test torrents locally,
@@ -324,8 +329,8 @@ benchmark against `test/bench/testserver`.
 Add the version's changes to the top of [CHANGELOG.md](CHANGELOG.md), then push a version tag:
 
 ```
-git tag v2.4.0
-git push origin v2.4.0
+git tag v2.5.0
+git push origin v2.5.0
 ```
 
 GitHub Actions runs the tests, builds one download per system (the Mac one on a Mac, so it can be
