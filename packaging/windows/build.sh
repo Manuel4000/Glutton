@@ -43,7 +43,8 @@ package)
       src=$(cd "build/windows-$arch/Glutton" && pwd -W 2>/dev/null || pwd)
       out=$(cd dist && pwd -W 2>/dev/null || pwd)
       inno_arch=x64; [ $arch = arm64 ] && inno_arch=arm64
-      "$iscc" /Q "/DAppVersion=$V" "/DArch=$inno_arch" "/DSourceDir=$src" "/DOutputDir=$out" "/DHomepage=$HOME_URL" packaging/windows/glutton.iss
+      # Git Bash rewrites arguments that start with / into Windows paths; ISCC's switches must pass untouched.
+      MSYS_NO_PATHCONV=1 MSYS2_ARG_CONV_EXCL='*' "$iscc" /Q "/DAppVersion=$V" "/DArch=$inno_arch" "/DSourceDir=$src" "/DOutputDir=$out" "/DHomepage=$HOME_URL" packaging/windows/glutton.iss
     fi
   done
   [ -n "$iscc" ] || echo "Inno Setup not found: made the portable zips only (the installer is built on Windows)"

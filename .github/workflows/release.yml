@@ -31,10 +31,11 @@ jobs:
       run:
         shell: bash
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-go@v5
+      - uses: actions/checkout@v5
+      - uses: actions/setup-go@v6
         with:
           go-version-file: go.mod
+          cache: false  # no go.sum: Glutton has no dependencies to cache
       - name: Inno Setup
         run: |
           if [ ! -f "/c/Program Files (x86)/Inno Setup 6/ISCC.exe" ]; then choco install innosetup --no-progress -y; fi
@@ -44,7 +45,7 @@ jobs:
       - name: Upload the programs for signing
         if: env.SIGN == 'true'
         id: programs
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v6
         with:
           name: unsigned-programs
           path: build/
@@ -70,7 +71,7 @@ jobs:
       - name: Upload the installers for signing
         if: env.SIGN == 'true'
         id: installers
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v6
         with:
           name: unsigned-installers
           path: dist/*-Setup.exe
@@ -90,7 +91,7 @@ jobs:
         if: env.SIGN == 'true'
         run: cp -R signed-installers/. dist/
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v6
         with:
           name: dist-windows
           path: dist/
@@ -98,14 +99,15 @@ jobs:
   linux:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-go@v5
+      - uses: actions/checkout@v5
+      - uses: actions/setup-go@v6
         with:
           go-version-file: go.mod
+          cache: false  # no go.sum: Glutton has no dependencies to cache
       - run: go test ./...
       - run: ONLY=linux,extension packaging/package.sh "${RELEASE#v}" "https://github.com/$GITHUB_REPOSITORY"
       - run: rm -f dist/SHA256SUMS
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v6
         with:
           name: dist-linux
           path: dist/
@@ -113,13 +115,14 @@ jobs:
   macos:
     runs-on: macos-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-go@v5
+      - uses: actions/checkout@v5
+      - uses: actions/setup-go@v6
         with:
           go-version-file: go.mod
+          cache: false  # no go.sum: Glutton has no dependencies to cache
       - run: ONLY=macos packaging/package.sh "${RELEASE#v}" "https://github.com/$GITHUB_REPOSITORY"
       - run: rm -f dist/SHA256SUMS
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v6
         with:
           name: dist-macos
           path: dist/
@@ -132,14 +135,14 @@ jobs:
       id-token: write     # sign the build attestations
       attestations: write
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/download-artifact@v4
+      - uses: actions/checkout@v5
+      - uses: actions/download-artifact@v6
         with:
           pattern: dist-*
           merge-multiple: true
           path: dist
       - run: cd dist && rm -f SHA256SUMS && sha256sum * > SHA256SUMS
-      - uses: actions/attest-build-provenance@v2
+      - uses: actions/attest-build-provenance@v3
         with:
           subject-path: dist/*
       - name: Release notes
@@ -153,7 +156,7 @@ jobs:
         run: gh release create "v${RELEASE#v}" dist/* --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "Glutton ${RELEASE#v}" --notes-file notes.md
       - name: winget manifests
         run: packaging/windows/winget.sh "${RELEASE#v}" "$GITHUB_REPOSITORY" "${{ vars.WINGET_ID || 'Glutton.Glutton' }}" dist winget
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v6
         with:
           name: winget-manifests
           path: winget/
