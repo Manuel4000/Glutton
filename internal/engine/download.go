@@ -6,6 +6,7 @@ import (
 	"crypto/sha1"
 	"crypto/sha256"
 	"crypto/sha512"
+	"crypto/tls"
 	"encoding/hex"
 	"errors"
 	"fmt"
@@ -13,7 +14,9 @@ import (
 	"io"
 	"math"
 	"math/rand/v2"
+	"net"
 	"net/http"
+	"net/http/httptrace"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -105,6 +108,7 @@ type worker struct {
 	lastByteAt atomic.Int64
 	evicted    atomic.Bool
 	backoff    bool
+	conn       atomic.Pointer[net.Conn] // the socket serving the current request
 }
 
 type mirror struct {
@@ -172,6 +176,8 @@ type Download struct {
 	done atomic.Int64
 	recv atomic.Int64
 
+	tlsFull, tlsResumed atomic.Int64 // TLS handshakes, and how many resumed a session
+
 	// stats
 	speed      float64
 	lastRecv   int64
@@ -231,6 +237,7 @@ type Download struct {
 	extracted   string
 
 	vid videoState // video pages: the streams being downloaded
+	ph  *prehash   // hashes of the finished start of the file, kept up to date
 }
 
 // tryDedup finishes instantly when an identical file (same SHA-256) is already on disk.
@@ -360,6 +367,10 @@ func (d *Download) run() {
 	if p := d.mgr.findByHash(sum, size); p != "" && d.tryDedup(p) {
 		return
 	}
+	ph := d.startPrehash()
+	d.mu.Lock()
+	d.ph = ph
+	d.mu.Unlock()
 	if d.loop() {
 		d.finalize()
 	}
@@ -570,7 +581,7 @@ func (d *Download) probe() error {
 		}()
 	}
 	ctx, cancel := context.WithCancel(d.ctx)
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, u, nil)
+	req, err := http.NewRequestWithContext(d.trace(ctx, nil), http.MethodGet, u, nil)
 	if err != nil {
 		cancel()
 		return fmt.Errorf("invalid URL: %w", err)
@@ -715,6 +726,28 @@ func (d *Download) probe() error {
 	return nil
 }
 
+// trace watches a request's connection: which socket serves it (for the
+// kernel's view of it) and whether its TLS handshake resumed a session.
+func (d *Download) trace(ctx context.Context, w *worker) context.Context {
+	return httptrace.WithClientTrace(ctx, &httptrace.ClientTrace{
+		GotConn: func(i httptrace.GotConnInfo) {
+			if w != nil {
+				w.conn.Store(&i.Conn)
+			}
+		},
+		TLSHandshakeDone: func(cs tls.ConnectionState, err error) {
+			if err != nil {
+				return
+			}
+			if cs.DidResume {
+				d.tlsResumed.Add(1)
+			} else {
+				d.tlsFull.Add(1)
+			}
+		},
+	})
+}
+
 func (d *Download) applyHeaders(req *http.Request) {
 	ua := d.mgr.Settings().UserAgent
 	if ua != "" {
@@ -814,6 +847,7 @@ func (d *Download) needsRepair() bool {
 		d.eventLocked("hash", "All %d pieces match their %s hashes", len(ph.Hashes), strings.ToUpper(ph.Type))
 		return false
 	}
+	d.ph.invalidate()
 	d.repairs++
 	if d.repairs > 4 {
 		d.piecesOK = true // give up repairing; the whole-file check will report it
@@ -1606,7 +1640,7 @@ func (d *Download) fetch(ctx context.Context, w *worker, s *segment, m *mirror, 
 		defer stop()
 		return d.readBody(ctx, w, s, m, first, pos, respEnd(first, end))
 	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, src, nil)
+	req, err := http.NewRequestWithContext(d.trace(ctx, w), http.MethodGet, src, nil)
 	if err != nil {
 		return &fetchErr{msg: err.Error(), fatal: true}
 	}
@@ -1807,6 +1841,13 @@ func (d *Download) finalize() {
 		sum, sumSrc = d.foundSum, d.sumSrc
 	}
 	d.mu.Unlock()
+	d.mu.Lock()
+	ph, size := d.ph, d.size
+	d.ph = nil
+	d.mu.Unlock()
+	t0 := time.Now()
+	pre := ph.result(size) // already computed while downloading, bar the last few bytes
+	preTook := time.Since(t0)
 	if f != nil {
 		f.Close()
 	}
@@ -1825,7 +1866,14 @@ func (d *Download) finalize() {
 		d.status = StatusVerifying
 		d.verify = "checking"
 		d.mu.Unlock()
-		ok, err := verifyFile(final, sum)
+		var ok bool
+		var err error
+		early := false
+		if algo, want := sumAlgo(sum); pre[algo] != "" {
+			ok, early = pre[algo] == want, true
+		} else {
+			ok, err = verifyFile(final, sum)
+		}
 		d.mu.Lock()
 		switch {
 		case err != nil:
@@ -1841,7 +1889,9 @@ func (d *Download) finalize() {
 			d.setError("checksum mismatch against " + sumSrc + " — the file is corrupt or not the expected file")
 			return
 		}
-		if err == nil {
+		if err == nil && early {
+			d.event("hash", "Checksum verified against %s — hashed while downloading, so it took %s instead of re-reading %s", sumSrc, preTook.Round(time.Millisecond), HumanBytes(float64(size)))
+		} else if err == nil {
 			d.event("hash", "Checksum verified against %s", sumSrc)
 		}
 	}
@@ -1861,6 +1911,9 @@ func (d *Download) finalize() {
 	if !static && bestT > 0 && size > 32<<20 {
 		d.mgr.learn(host, bestT)
 		d.event("learn", "Remembered: %d connections works best for %s", bestT, host)
+	}
+	if s := pre["sha256"]; s != "" {
+		sum = "sha256:" + s // saves re-reading the file for the duplicate index
 	}
 	go d.mgr.rememberHash(final, sum)
 	if d.mgr.Settings().AutoExtract && IsArchive(filepath.Base(final)) {

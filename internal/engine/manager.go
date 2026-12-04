@@ -132,7 +132,11 @@ func NewClient(sp *ipSpreader) *http.Client {
 			}
 			return c, err
 		},
-		ForceAttemptHTTP2:     false,
+		ForceAttemptHTTP2: false,
+		// One session cache for every connection: after the first full TLS
+		// handshake to a server, the next 127 resume it and skip the
+		// certificate exchange and its verification.
+		TLSClientConfig:       &tls.Config{ClientSessionCache: tls.NewLRUClientSessionCache(4096)},
 		TLSNextProto:          map[string]func(string, *tls.Conn) http.RoundTripper{},
 		MaxIdleConns:          512,
 		MaxIdleConnsPerHost:   128,
@@ -1078,6 +1082,8 @@ type View struct {
 	Steals     int          `json:"steals"`
 	Evictions  int          `json:"evictions"`
 	Races      int          `json:"races"`
+	TLSFull    int64        `json:"tlsFull,omitempty"`    // full TLS handshakes
+	TLSResumed int64        `json:"tlsResumed,omitempty"` // handshakes that resumed a session
 	RateLimit  int64        `json:"rateLimit"`
 	Kind       string       `json:"kind"`
 	UpSpeed    float64      `json:"upSpeed"`
@@ -1105,7 +1111,7 @@ func (d *Download) View(detail bool) View {
 		MaxConns: d.maxConns, Phase: d.phase, Learned: d.learned, RangeOK: d.rangeOK,
 		Sequential: d.opts.Sequential, Static: d.opts.Static, Checksum: d.opts.Checksum, Verify: d.verify,
 		Added: d.addedAt, Finished: d.finishedAt, Elapsed: d.activeSecs, PeakConns: d.peakConns,
-		Steals: d.steals, Evictions: d.evictions, Races: d.races, RateLimit: d.opts.RateLimit, Kind: d.kind, Greed: d.g.Name}
+		Steals: d.steals, Evictions: d.evictions, Races: d.races, TLSFull: d.tlsFull.Load(), TLSResumed: d.tlsResumed.Load(), RateLimit: d.opts.RateLimit, Kind: d.kind, Greed: d.g.Name}
 	if v.Greed == "" {
 		v.Greed = d.mgr.Settings().Greed
 	}

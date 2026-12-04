@@ -1441,6 +1441,8 @@ function hood(P, d) {
   if (t) add("Info hash", t.infoHash);
   add("Checksum", d.checksum ? `${d.checksum}${d.verify ? ` — ${d.verify === "ok" ? "verified" : d.verify}` : ""}${d.sumSource ? ` (from ${d.sumSource})` : ""}` : "");
   add("Unpacked into", d.extracted); add("Speed limit", d.rateLimit > 0 ? spd(d.rateLimit) : ""); add("Appetite", (APPETITE[d.greed] || ["—"])[0]);
+  const hs = (d.tlsFull || 0) + (d.tlsResumed || 0);
+  add("TLS handshakes", hs ? `${hs}, ${d.tlsResumed || 0} resumed from a shared session` : "");
   s.append(kv);
 }
 
