@@ -260,7 +260,6 @@ kbd.k { font: 11.5px var(--sans); border: 1px solid var(--rule); border-bottom-w
 .chunks { display: block; width: 100%; cursor: crosshair; }
 .legend { display: flex; flex-wrap: wrap; gap: 4px 14px; margin-top: 12px; font-size: 11.5px; color: var(--on-maw-2); align-items: center; position: relative; z-index: 1; }
 .legend i { display: inline-block; width: 9px; height: 9px; border-radius: 2px; margin-right: 5px; vertical-align: -1px; }
-.legend i.eating { background: var(--maw-3) repeating-linear-gradient(135deg, var(--on-maw) 0 1px, transparent 1px 3px) !important; box-shadow: inset 0 -2px 0 var(--on-maw); }
 .legend button { margin-left: auto; border: 0; background: none; color: var(--teeth); font-size: 11.5px; text-decoration: underline; text-underline-offset: 3px; }
 .tip { position: absolute; z-index: 5; pointer-events: none; background: var(--teeth); color: var(--ink); font-size: var(--s1); padding: 6px 9px; border-radius: 6px; white-space: nowrap; transform: translate(-50%, calc(-100% - 8px)); }
 
@@ -1470,17 +1469,17 @@ function drawChunks() {
     let what;
     if (d.kind === "torrent" && d.torrent && d.torrent.pieces) { const P = d.torrent.pieces, lo = Math.floor((i * P) / n), hi = Math.max(lo, Math.floor(((i + 1) * P) / n) - 1); what = lo === hi ? `Piece ${lo}` : `Pieces ${lo}–${hi}`; if (avail.length && v < 10) what += avail[i] === 0 ? " · no connected peer has it" : ` · ${avail[i]} peer${avail[i] === 1 ? "" : "s"} have it`; }
     else what = `${bytes((i * d.size) / n)} – ${bytes(((i + 1) * d.size) / n)}`;
-    const busy = running && (a === 2 || a === 3 || a === 4 || (a === 1 && d.kind === "torrent"));
-    const st = v === 11 ? "checking" : v === 12 ? "failed a check, eating it again" : v >= 10 ? "eaten" : v > 0 ? `eating — ${v * 10}% in` : busy ? "eating" : running && a === 1 ? "next in line for a connection" : "waiting";
-    const by = running && v < 10 ? (a === 2 ? ", raced on several peers" : a === 3 ? ", from a web seed" : a === 4 ? ", a connection is writing here now" : a === 1 && d.kind === "torrent" ? ", requested from peers" : "") : "";
+    const st = v === 11 ? "checking" : v === 12 ? "failed a check, refetching" : v >= 10 ? "eaten" : v > 0 ? `${v * 10}% eaten` : "waiting";
+    const by = running ? (a === 2 ? ", raced on several peers" : a === 3 ? ", from a web seed" : a === 4 ? ", a connection is writing here" : a === 1 ? (d.kind === "torrent" ? ", requested" : ", claimed") : "") : "";
     tip.textContent = `${what} — ${st}${by}`; tip.style.left = Math.min(Math.max(x, 130), L.w - 130) + "px"; tip.style.top = y + "px"; tip.hidden = false;
   } else tip.hidden = true;
 }
 function renderLegend(d) {
   const lg = room.parts.lg; lg.replaceChildren();
-  const items = [["--on-maw", "Eaten"], ["eating", "Eating — the hatching fills up as it goes"], ["--rat", d.kind === "torrent" ? "Being asked for" : "A connection is writing here"], ["--maw-3", "Waiting"]];
-  if (d.kind === "torrent") items.splice(3, 0, ["--gold", "Endgame race"], ["--teeth", "Web seed / checking"]);
-  for (const [v, t] of items) { const s = el("span"), i = el("i"); if (v === "eating") i.className = "eating"; else i.style.background = `var(${v})`; s.append(i, t); lg.append(s); }
+  const items = [["--on-maw", "Eaten"], ["--rat", d.kind === "torrent" ? "Being fetched" : "Connection writing"], ["--maw-3", "Waiting"]];
+  if (d.kind === "torrent") items.splice(2, 0, ["--gold", "Endgame race"], ["--teeth", "Web seed / checking"]);
+  for (const [v, t] of items) { const s = el("span"), i = el("i"); i.style.background = `var(${v})`; s.append(i, t); lg.append(s); }
+  const hint = el("span", "", "hatching = partly eaten"); lg.append(hint);
   if (d.kind === "torrent") { const b = el("button", "", room.rarity ? "Hide rarity" : "Show rarity"); b.title = "Shade waiting pieces by how many peers have them"; b.onclick = () => { room.rarity = !room.rarity; renderLegend(d); drawChunks(); }; lg.append(b); }
 }
 let animating = false;

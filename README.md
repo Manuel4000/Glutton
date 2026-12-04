@@ -10,8 +10,7 @@ tools that make downloading smarter rather than just harder.
   seeds all at once.
 - **The interface:** the mascot's open mouth shows what's being eaten and the time left. The
   download list puts every time left in large type on the right, and clicking a download opens it:
-  a large countdown first, then the chunk map (solid squares are eaten, hatched ones are still being
-  eaten and fill up as they go), the latest decisions and speed. The detail sits a
+  a large countdown first, then the chunk map, the latest decisions and speed. The detail sits a
   tab away in **Under the hood** (connections, swarm, trackers, server addresses) and **Decisions**
   (the full log). It follows your system's light or dark mode and folds to a single column on a
   phone.
