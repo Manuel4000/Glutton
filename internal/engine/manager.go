@@ -20,7 +20,7 @@ import (
 	"sync/atomic"
 	"time"
 
-	"glutton/internal/torrent"
+	"github.com/Manuel4000/Glutton/internal/torrent"
 )
 
 // Settings are user-tunable and persisted.

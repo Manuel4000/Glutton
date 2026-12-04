@@ -23,7 +23,7 @@ packaging/package.sh 2.5.0             # every download, into dist/ (the Windows
 | `extension` | The browser extension |
 | `packaging` | Icons and scripts that make the Windows, Mac and Linux downloads |
 | `test/bench` | A throttled test server, a local torrent lab, and the speed benchmark |
-| `docs` | Screenshots for the README |
+| `docs` | Screenshots for the README, and the website (GitHub Pages serves this folder) |
 
 ## Benchmarks and the torrent lab
 

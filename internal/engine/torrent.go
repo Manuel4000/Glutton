@@ -7,7 +7,7 @@ import (
 	"fmt"
 	"time"
 
-	"glutton/internal/torrent"
+	"github.com/Manuel4000/Glutton/internal/torrent"
 )
 
 type btState struct {
