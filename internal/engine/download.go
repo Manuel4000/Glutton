@@ -530,6 +530,13 @@ func (d *Download) probe() error {
 	if d.opts.NoHunt {
 		set.Hunt = false
 	}
+	if ps := d.mgr.spread.Paths(); len(ps) > 1 {
+		var names []string
+		for _, p := range ps {
+			names = append(names, p.Label)
+		}
+		d.event("net", "Eating from %d networks at once (%s) — each new connection goes to whichever is delivering more", len(ps), strings.Join(names, " + "))
+	}
 	if set.Hunt && d.mgr.greed().SpreadIPs {
 		go func() {
 			ctx, cancel := context.WithTimeout(d.ctx, 6*time.Second)

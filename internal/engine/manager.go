@@ -43,6 +43,8 @@ type Settings struct {
 	Dedup       bool    `json:"dedup"`       // reuse identical files already downloaded
 
 	VideoQuality string `json:"videoQuality"` // YouTube: auto | best | 1080 | 720 | 480 | 360 | audio | mp3
+
+	Networks []string `json:"networks,omitempty"` // use these networks together (two or more); empty: the system's choice
 }
 
 func DefaultSettings() Settings {
@@ -197,6 +199,7 @@ func NewManager(dataDir string, keepList bool) *Manager {
 	m.limiter = NewLimiter(m.settings.GlobalLimit)
 	m.upLimiter = NewLimiter(m.settings.UploadLimit)
 	m.spread.on.Store(m.greed().SpreadIPs)
+	m.spread.setPaths(m.settings.Networks)
 	go m.background()
 	return m
 }
@@ -225,6 +228,7 @@ func (m *Manager) UpdateSettings(s Settings) {
 	m.limiter.SetRate(s.GlobalLimit)
 	m.upLimiter.SetRate(s.UploadLimit)
 	m.spread.on.Store(GreedProfile(s.Greed).SpreadIPs)
+	m.spread.setPaths(s.Networks)
 	if !m.ephemera {
 		writeJSON(filepath.Join(m.dataDir, "settings.json"), s)
 	}
@@ -1084,6 +1088,7 @@ type View struct {
 	Greed      string       `json:"greed"`
 	Torrent    *TorrentView `json:"torrent,omitempty"`
 	Edges      []EdgeView   `json:"edges,omitempty"`
+	Networks   []PathView   `json:"networks,omitempty"`
 	Media      bool         `json:"media"`
 	Archive    bool         `json:"archive"`
 	Extracted  string       `json:"extracted,omitempty"`
@@ -1230,6 +1235,7 @@ func (d *Download) View(detail bool) View {
 				host = hostOf(d.resolved)
 			}
 			v.Edges = d.mgr.spread.Edges(host)
+			v.Networks = d.mgr.spread.Paths()
 		}
 	}
 	return v

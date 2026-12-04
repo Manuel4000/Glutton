@@ -57,6 +57,7 @@ type ipSpreader struct {
 	mu    sync.Mutex
 	cache map[string]*spreadEntry
 	stats map[string]map[netip.Addr]*ipStat
+	paths atomic.Pointer[[]*netPath] // networks to use together (nil: just the system's choice)
 }
 
 type spreadEntry struct {
@@ -95,47 +96,96 @@ func (sp *ipSpreader) Count(ctx context.Context, host string) int {
 }
 
 // dial picks the server address with the best per-connection speed (when
-// spreading is on) and counts bytes per address so slow edges get fewer connections.
+// spreading is on) and counts bytes per address so slow edges get fewer
+// connections. With several networks switched on, it also picks the network.
 func (sp *ipSpreader) dial(ctx context.Context, d *net.Dialer, network, addr string) (net.Conn, error) {
 	host, port, err := net.SplitHostPort(addr)
 	if err != nil {
 		return d.DialContext(ctx, network, addr)
 	}
-	wrap := func(c net.Conn, ip netip.Addr) net.Conn {
+	wrap := func(c net.Conn, ip netip.Addr, p *netPath) net.Conn {
 		st := sp.stat(host, ip)
 		st.active.Add(1)
-		return &countingConn{Conn: c, st: st}
+		if p != nil {
+			p.st.active.Add(1)
+		}
+		return &countingConn{Conn: c, st: st, path: p}
 	}
-	if ip, err := netip.ParseAddr(host); err == nil || !sp.on.Load() {
+	multi := sp.paths.Load() != nil
+	literal, lerr := netip.ParseAddr(host)
+	if !multi && (lerr == nil || !sp.on.Load()) {
 		c, err := d.DialContext(ctx, network, addr)
 		if err != nil {
 			return nil, err
 		}
-		if ip.IsValid() {
-			return wrap(c, ip.Unmap()), nil
+		if lerr == nil {
+			return wrap(c, literal.Unmap(), nil), nil
 		}
 		if ap, err := netip.ParseAddrPort(c.RemoteAddr().String()); err == nil {
-			return wrap(c, ap.Addr().Unmap()), nil
+			return wrap(c, ap.Addr().Unmap(), nil), nil
 		}
 		return c, nil
 	}
-	ips := sp.lookup(ctx, host)
+	var ips []netip.Addr
+	if lerr == nil {
+		ips = []netip.Addr{literal.Unmap()}
+	} else {
+		ips = sp.lookup(ctx, host)
+	}
 	if len(ips) == 0 {
 		return d.DialContext(ctx, network, addr)
 	}
 	tried := map[netip.Addr]bool{}
 	var lastErr error
 	for len(tried) < len(ips) {
-		ip := sp.pickIP(host, ips, tried)
+		var ip netip.Addr
+		if sp.on.Load() || len(ips) == 1 {
+			ip = sp.pickIP(host, ips, tried)
+		} else {
+			for _, x := range ips { // not spreading: the resolver's order
+				if !tried[x] {
+					ip = x
+					break
+				}
+			}
+		}
 		if !ip.IsValid() {
 			break
 		}
 		tried[ip] = true
-		c, err := d.DialContext(ctx, network, net.JoinHostPort(ip.String(), port))
-		if err == nil {
-			return wrap(c, ip), nil
+		if !multi {
+			c, err := d.DialContext(ctx, network, net.JoinHostPort(ip.String(), port))
+			if err == nil {
+				return wrap(c, ip, nil), nil
+			}
+			lastErr = err
+			continue
 		}
-		lastErr = err
+		// Several networks: try the best one for this address, then the others.
+		skip := map[*netPath]bool{}
+		for {
+			p := sp.pickPath(ip, skip)
+			if p == nil {
+				break
+			}
+			skip[p] = true
+			c, err := dialPath(ctx, d, p, ip, port)
+			if err == nil {
+				return wrap(c, ip, p), nil
+			}
+			lastErr = err
+			if ctx.Err() != nil {
+				return nil, err
+			}
+			p.mu.Lock()
+			p.failedAt = time.Now()
+			p.mu.Unlock()
+		}
+	}
+	if multi { // every network refused: let the system choose
+		if c, err := d.DialContext(ctx, network, addr); err == nil {
+			return c, nil
+		}
 	}
 	if lastErr == nil {
 		lastErr = errors.New("no address reachable")

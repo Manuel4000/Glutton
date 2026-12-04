@@ -114,6 +114,27 @@ func New(mgr *engine.Manager, dataDir, listen string) *Server {
 	mux.HandleFunc("GET /api/tools", s.auth(func(w http.ResponseWriter, r *http.Request) { writeJSON(w, 200, s.mgr.Tools()) }))
 	mux.HandleFunc("POST /api/tools/fetch", s.auth(s.fetchTools))
 	mux.HandleFunc("GET /api/about", s.auth(func(w http.ResponseWriter, r *http.Request) { writeJSON(w, 200, s.About) }))
+	mux.HandleFunc("GET /api/networks", s.auth(func(w http.ResponseWriter, r *http.Request) {
+		nets := engine.Networks(s.mgr.Settings().Networks)
+		hasDefault := false
+		for _, n := range nets {
+			hasDefault = hasDefault || n.Default
+		}
+		// No listed network carries the default route: it goes through a VPN or tunnel.
+		writeJSON(w, 200, map[string]any{"networks": nets, "vpn": len(nets) > 0 && !hasDefault})
+	}))
+	mux.HandleFunc("POST /api/networks/test", s.auth(func(w http.ResponseWriter, r *http.Request) {
+		var req struct {
+			Name string `json:"name"`
+		}
+		json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<12)).Decode(&req)
+		took, err := engine.TestNetwork(r.Context(), req.Name)
+		if err != nil {
+			writeJSON(w, 200, map[string]string{"error": err.Error()})
+			return
+		}
+		writeJSON(w, 200, map[string]int64{"ms": took.Milliseconds()})
+	}))
 	mux.HandleFunc("POST /api/folders/open", s.auth(func(w http.ResponseWriter, r *http.Request) {
 		var req struct {
 			Name string `json:"name"`

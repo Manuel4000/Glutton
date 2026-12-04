@@ -528,6 +528,11 @@ dialog::backdrop { background: rgba(10, 11, 10, .55); }
         <p class="note">Leave connections empty to follow the appetite: Nibble 8, Feast 32, Gorge 128. Glutton adds connections while speed keeps rising and backs off when servers say no.</p>
       </div>
       <div class="set-sec">
+        <h4>Networks</h4>
+        <p class="note full">Connected to more than one network — Wi-Fi and Ethernet, or a phone plugged in? Tick two or more and Glutton uses them together: each connection goes over whichever network is delivering more, and their speeds add up. Mobile data may cost you.</p>
+        <div id="netBox" class="full" style="display:grid;grid-template-columns:1fr"></div>
+      </div>
+      <div class="set-sec">
         <h4>Smarts</h4>
         <label class="check full"><input type="checkbox" id="sHunt"> Hunt for mirrors, published checksums and faster server addresses</label>
         <label class="check full"><input type="checkbox" id="sDedup"> Reuse identical files I already have instead of downloading again</label>
@@ -1360,7 +1365,7 @@ function graph(svg, hist, label, d) {
 }
 
 const KIND = {
-  ramp: ["ramp", ""], split: ["split", "hot"], evict: ["swap", "gold"], throttle: ["limit", "bad"], race: ["race", "hot"], share: ["share", "ok"], learn: ["learned", "ok"], mirror: ["mirror", "gold"], error: ["error", "bad"],
+  ramp: ["ramp", ""], split: ["split", "hot"], evict: ["swap", "gold"], throttle: ["limit", "bad"], race: ["race", "hot"], share: ["share", "ok"], net: ["networks", "ok"], learn: ["learned", "ok"], mirror: ["mirror", "gold"], error: ["error", "bad"],
   done: ["done", "ok"], tracker: ["tracker", ""], dht: ["DHT", ""], pex: ["PEX", ""], meta: ["details", ""], peer: ["swarm", ""], hash: ["check", "ok"], endgame: ["endgame", "hot"],
   webseed: ["web seed", "gold"], check: ["disk", ""], seed: ["sharing", "ok"], spread: ["edges", "hot"], info: ["note", ""], zip: ["zip", "gold"], focus: ["stream", "hot"], lan: ["LAN", "ok"], files: ["files", ""],
 };
@@ -1426,6 +1431,7 @@ function hood(P, d) {
     const s1 = section(P, "Connections", d.rangeOK ? `${d.conns} open · target ${d.target} of ${d.maxConns}` : "one stream — this server can’t split files");
     s1.append((d.connList || []).length ? table(["Connection", "Speed", "Left in its piece", "Open for"], d.connList.map((c) => { const nm = el("span"); nm.append(el("span", "dot" + (c.state === "retrying" ? " bad" : "")), `#${c.id} ${c.host || ""}`); return [nm, c.state === "active" ? spd(c.speed) : c.state, c.end > 1e17 ? "—" : bytes(c.end - c.pos), dur(c.age)]; }), [1, 2, 3]) : el("p", "explain", d.status === "downloading" ? "Finishing up." : "No connections open right now."));
     if (d.edges && d.edges.length > 1) section(P, "Server addresses", `${d.edges.length} found · connections go to the fastest`).append(table(["Address", "Connections", "Speed each", "Downloaded"], d.edges.slice(0, 20).map((e) => [e.ip, String(e.active), e.speed > 0 ? spd(e.speed) : "—", e.bytes ? bytes(e.bytes) : "—"]), [1, 2, 3]));
+    if (d.networks && d.networks.length > 1) section(P, "Networks", `${d.networks.length} in use together`).append(table(["Network", "Connections", "Speed each", "Downloaded"], d.networks.map((n) => [n.label, String(n.active), n.speed > 0 ? spd(n.speed) : "—", n.bytes ? bytes(n.bytes) : "—"]), [1, 2, 3]));
     if (d.mirrors && d.mirrors.length > 1) section(P, "Sources", `${d.mirrors.length} mirrors`).append(table(["Server", "Connections", "Downloaded", "State"], d.mirrors.map((m) => [m.host, String(m.active), bytes(m.bytes), m.state]), [1, 2]));
   }
   const s = section(P, "Details");
@@ -1605,7 +1611,7 @@ async function openSettings() {
     $("sDir").value = s.downloadDir; $("sActive").value = s.maxActive; $("sMax").value = s.maxConns || ""; $("sInit").value = s.initConns || "";
     $("sLimit").value = rateStr(s.globalLimit); $("sUA").value = s.userAgent; $("sLearn").checked = s.learn; $("sToken").value = TOKEN;
     $("sGreed").value = s.greed || "greedy"; $("sUp").value = rateStr(s.uploadLimit); $("sRatio").value = s.seedRatio || "";
-    $("sQuality").value = s.videoQuality || "auto"; renderHelpers(); renderAbout();
+    $("sQuality").value = s.videoQuality || "auto"; renderHelpers(); renderAbout(); renderNetworks();
     $("sEnc").value = s.encryption || "prefer"; $("sUPnP").checked = !!s.upnp; $("sHunt").checked = !!s.hunt; $("sDedup").checked = !!s.dedup; $("sExtract").checked = !!s.autoExtract;
     const bt = lastStats.bt;
     $("btInfo").textContent = bt ? `Listening on port ${bt.port}${bt.extIP ? ` at ${bt.extIP}` : ""}. Router: ${bt.upnp}. DHT: ${bt.dhtNodes} nodes. Local network discovery: ${bt.lsd || "off"}. Port, encryption and router changes apply after a restart.` : "The torrent engine starts with your first torrent. Encryption and router changes apply after a restart.";
@@ -1631,6 +1637,22 @@ function renderHelpers() {
   $("installAll").hidden = !(lastStats.tools || []).some((t) => !t.path && t.canFetch && !t.fetching);
 }
 $("installAll").addEventListener("click", () => getHelpers());
+async function renderNetworks() {
+  const box = $("netBox"); box.replaceChildren();
+  try {
+    const r = await api("GET", "/api/networks"), nets = r.networks || [];
+    if (!nets.length) { box.append(el("p", "note", "No networks found.")); return; }
+    if (nets.length < 2) box.append(el("p", "note", `Only one network is connected right now (${nets[0].label}). Connect another and it will show up here.`));
+    if (r.vpn) box.append(el("p", "note", "Your internet goes through a VPN or tunnel. Connections Glutton sends over the networks below would go around it."));
+    for (const n of nets) {
+      const row = el("div", "folder"), lab = el("label", "check"), cb = el("input"); cb.type = "checkbox"; cb.className = "netPick"; cb.value = n.name; cb.checked = n.enabled;
+      lab.append(cb, ` ${n.label}${n.label !== n.name ? ` (${n.name})` : ""}`);
+      const base = `${n.addr}${n.default ? " · used by default" : ""}`, info = el("span", "note", base), b = el("button", "btn", "Test"); b.type = "button";
+      b.onclick = async () => { info.textContent = `${base} · testing…`; try { const t = await api("POST", "/api/networks/test", { name: n.name }); info.textContent = `${base} · ${t.error ? `no internet: ${t.error}` : `reaches the internet in ${t.ms} ms`}`; } catch (e) { info.textContent = `${base} · ${e.message}`; } };
+      const left = el("div"); left.append(lab, el("br"), info); row.append(left, b); box.append(row);
+    }
+  } catch (e) { box.append(el("p", "note", e.message)); }
+}
 async function renderAbout() {
   try {
     const a = await api("GET", "/api/about"), box = $("foldersBox"); box.replaceChildren();
@@ -1662,7 +1684,8 @@ $("setForm").addEventListener("submit", async (e) => {
   try {
     await api("PUT", "/api/settings", { downloadDir: $("sDir").value.trim(), maxActive: +$("sActive").value, maxConns: +$("sMax").value || 0, initConns: +$("sInit").value || 0, globalLimit: lim,
       userAgent: $("sUA").value, learn: $("sLearn").checked, greed: $("sGreed").value, uploadLimit: up, seedRatio: +$("sRatio").value || 0, encryption: $("sEnc").value, upnp: $("sUPnP").checked,
-      hunt: $("sHunt").checked, dedup: $("sDedup").checked, autoExtract: $("sExtract").checked, videoQuality: $("sQuality").value });
+      hunt: $("sHunt").checked, dedup: $("sDedup").checked, autoExtract: $("sExtract").checked, videoQuality: $("sQuality").value,
+      networks: [...document.querySelectorAll(".netPick:checked")].map((c) => c.value) });
     toast("Settings saved");
   } catch (err) { toast(err.message); }
 });

@@ -679,18 +679,25 @@ type EdgeView struct {
 type countingConn struct {
 	net.Conn
 	st     *ipStat
+	path   *netPath // the network it runs over, when several are in use
 	closed atomic.Bool
 }
 
 func (c *countingConn) Read(p []byte) (int, error) {
 	n, err := c.Conn.Read(p)
 	c.st.bytes.Add(int64(n))
+	if c.path != nil {
+		c.path.st.bytes.Add(int64(n))
+	}
 	return n, err
 }
 
 func (c *countingConn) Close() error {
 	if !c.closed.Swap(true) {
 		c.st.active.Add(-1)
+		if c.path != nil {
+			c.path.st.active.Add(-1)
+		}
 	}
 	return c.Conn.Close()
 }
@@ -716,6 +723,7 @@ func (sp *ipSpreader) stat(host string, ip netip.Addr) *ipStat {
 
 // tick updates per-connection speeds (called every second).
 func (sp *ipSpreader) tick() {
+	sp.tickPaths()
 	sp.mu.Lock()
 	defer sp.mu.Unlock()
 	for _, m := range sp.stats {
