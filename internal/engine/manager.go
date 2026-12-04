@@ -100,7 +100,8 @@ type Manager struct {
 	ephemera bool // no data dir: persist nothing
 	keepList bool // persist the download list (app mode)
 
-	tools         toolState // yt-dlp, Deno, ffmpeg
+	share         shareState // shortest-remaining-first across downloads (background goroutine only)
+	tools         toolState  // yt-dlp, Deno, ffmpeg
 	componentsDir string
 	logDir        string
 }
@@ -118,7 +119,11 @@ func NewClient(sp *ipSpreader) *http.Client {
 		DialContext: func(ctx context.Context, network, addr string) (net.Conn, error) {
 			c, err := sp.dial(ctx, dialer, network, addr)
 			if err == nil {
-				if tc, ok := c.(*net.TCPConn); ok {
+				raw := c
+				if cc, ok := c.(*countingConn); ok {
+					raw = cc.Conn // spread connections are wrapped for per-address stats
+				}
+				if tc, ok := raw.(*net.TCPConn); ok {
 					_ = tc.SetReadBuffer(4 << 20) // bigger receive window for high-BDP links
 					_ = tc.SetNoDelay(true)
 				}
@@ -813,8 +818,9 @@ func (m *Manager) background() {
 		select {
 		case <-m.closed:
 			return
-		case <-t.C:
+		case now := <-t.C:
 			m.spread.tick()
+			m.shareTick(now)
 			total := 0.0
 			for _, d := range m.list() {
 				d.mu.Lock()
@@ -1067,6 +1073,7 @@ type View struct {
 	PeakConns  int          `json:"peakConns"`
 	Steals     int          `json:"steals"`
 	Evictions  int          `json:"evictions"`
+	Races      int          `json:"races"`
 	RateLimit  int64        `json:"rateLimit"`
 	Kind       string       `json:"kind"`
 	UpSpeed    float64      `json:"upSpeed"`
@@ -1093,7 +1100,7 @@ func (d *Download) View(detail bool) View {
 		MaxConns: d.maxConns, Phase: d.phase, Learned: d.learned, RangeOK: d.rangeOK,
 		Sequential: d.opts.Sequential, Static: d.opts.Static, Checksum: d.opts.Checksum, Verify: d.verify,
 		Added: d.addedAt, Finished: d.finishedAt, Elapsed: d.activeSecs, PeakConns: d.peakConns,
-		Steals: d.steals, Evictions: d.evictions, RateLimit: d.opts.RateLimit, Kind: d.kind, Greed: d.g.Name}
+		Steals: d.steals, Evictions: d.evictions, Races: d.races, RateLimit: d.opts.RateLimit, Kind: d.kind, Greed: d.g.Name}
 	if v.Greed == "" {
 		v.Greed = d.mgr.Settings().Greed
 	}

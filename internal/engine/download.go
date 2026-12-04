@@ -72,9 +72,18 @@ type Options struct {
 type segment struct {
 	mu    sync.Mutex
 	start int64
-	pos   int64
+	pos   int64 // the frontier: every byte before it is on disk
 	end   int64
 	w     *worker // guarded by Download.mu
+
+	// Tail race: a second connection fetching the same bytes. Both write only
+	// past the frontier, so whichever is ahead does the writing.
+	racer      *worker // guarded by Download.mu
+	raceOrig   int     // guarded by Download.mu
+	raceETA    float64 // guarded by Download.mu
+	raceLogged bool    // guarded by Download.mu
+	race       bool    // guarded by mu
+	winner     int     // guarded by mu: id of the connection that finished the piece
 }
 
 func (s *segment) bounds() (int64, int64) {
@@ -180,6 +189,10 @@ type Download struct {
 	lastDone   int64
 	evictions  int
 	steals     int
+	races      int     // tail races won by the second connection
+	typConn    float64 // typical per-connection speed, remembered for the tail
+	shareCap   int     // connections allowed while lending bandwidth to a download closer to done (0 = no cap)
+	preShare   int     // connection target before lending
 
 	// adaptive concurrency
 	target      int
@@ -846,6 +859,9 @@ func (d *Download) control(now time.Time, dt float64) {
 	if active > d.peakConns {
 		d.peakConns = active
 	}
+	if med := d.medianConnSpeedLocked(); med > 0 && active >= 3 {
+		d.typConn = ewma(d.typConn, med, 0.2)
+	}
 
 	// Stalled connections: reconnect.
 	for _, w := range d.workers {
@@ -860,12 +876,15 @@ func (d *Download) control(now time.Time, dt float64) {
 	if !d.opts.Static && d.rangeOK {
 		d.evictSlowLocked(now)
 		d.adaptLocked(now, active)
+		d.shedLocked(now, active)
 	}
+
+	d.settleRacesLocked()
 
 	// Prune finished, unowned pieces.
 	kept := d.segs[:0]
 	for _, s := range d.segs {
-		if p, e := s.bounds(); p < e || s.w != nil {
+		if p, e := s.bounds(); p < e || s.w != nil || s.racer != nil {
 			kept = append(kept, s)
 		}
 	}
@@ -924,6 +943,10 @@ func (d *Download) adaptLocked(now time.Time, active int) {
 	// to leave slow start, short enough to ramp quickly on low-latency links.
 	window := math.Min(math.Max(10*d.ttfb, 1.2), 6)
 	el := now.Sub(d.winStart).Seconds()
+	if d.shareCap > 0 { // lending bandwidth: the slowdown is deliberate, don't learn from it
+		d.winStart, d.winRecv, d.prevWin = now, d.recv.Load(), 0
+		return
+	}
 	if el < window {
 		return
 	}
@@ -943,8 +966,12 @@ func (d *Download) adaptLocked(now time.Time, active int) {
 		gain = cur/prev - 1
 	}
 	g := d.g
+	ceiling := d.maxConns
+	if d.shareCap > 0 {
+		ceiling = min(ceiling, d.shareCap)
+	}
 	grow := func(n int) bool {
-		n = min(n, d.maxConns-d.target)
+		n = min(n, ceiling-d.target)
 		if n > 0 && saturated {
 			d.target += n
 			d.lastAdded = n
@@ -1039,6 +1066,36 @@ func (d *Download) evictSlowLocked(now time.Time) {
 	}
 }
 
+// shedLocked closes surplus connections when the target drops (a rollback, or
+// lending bandwidth to another download): without it, connections would only
+// go away as their pieces finished, which with work stealing can be never.
+// Their pieces go back in the pool for the connections that stay.
+func (d *Download) shedLocked(now time.Time, active int) {
+	excess := active - d.target
+	if d.shareCap == 0 {
+		excess -= 2 // leave room for streaming's extra focus connection
+	}
+	if excess <= 0 {
+		return
+	}
+	lending := d.shareCap > 0 // all at once; a rollback goes gradually
+	var cands []*worker
+	for _, w := range d.workers {
+		if w.seg != nil && w.cancel != nil && !w.backoff && !w.evicted.Load() && (lending || now.Sub(w.connAt) > 2*time.Second) {
+			cands = append(cands, w)
+		}
+	}
+	sort.Slice(cands, func(i, j int) bool { return cands[i].speed < cands[j].speed })
+	n := max(1, excess/2)
+	if lending {
+		n = excess
+	}
+	for _, w := range cands[:min(len(cands), n)] {
+		w.evicted.Store(true) // the worker sees it's surplus and exits
+		w.cancel()
+	}
+}
+
 // ---------- scheduling ----------
 
 // assignLocked gives w a piece of the file: an unowned piece if any, otherwise it
@@ -1088,7 +1145,7 @@ func (d *Download) assignLocked(w *worker) *segment {
 	}
 	victim, split := d.pickVictimLocked()
 	if victim == nil {
-		return nil
+		return d.raceLocked(w)
 	}
 	victim.mu.Lock()
 	if split <= victim.pos || split >= victim.end-d.g.MinSteal/2 {
@@ -1142,7 +1199,7 @@ func (d *Download) pickVictimLocked() (*segment, int64) {
 	var bestV float64
 	now := time.Now()
 	for _, s := range d.segs {
-		if s.w == nil {
+		if s.w == nil || s.racer != nil {
 			continue
 		}
 		p, e := s.bounds()
@@ -1187,6 +1244,128 @@ func (d *Download) pickVictimLocked() (*segment, int64) {
 		return nil, 0
 	}
 	return best, split
+}
+
+// release detaches w from the piece, whichever role it had.
+func (s *segment) release(w *worker) {
+	if s.w == w {
+		s.w = nil
+	}
+	if s.racer == w {
+		s.racer = nil
+	}
+}
+
+func (d *Download) medianConnSpeedLocked() float64 {
+	var v []float64
+	for _, w := range d.workers {
+		if w.seg != nil && w.cancel != nil && w.speed > 0 && time.Since(w.connAt) > 700*time.Millisecond {
+			v = append(v, w.speed)
+		}
+	}
+	if len(v) == 0 {
+		return 0
+	}
+	sort.Float64s(v)
+	return v[len(v)/2]
+}
+
+// raceLocked is the HTTP endgame. When nothing is left worth splitting, a
+// spare connection re-fetches the bytes of the piece that will finish last,
+// and whichever connection reaches the end first wins. The loser's bytes are
+// thrown away: a few megabytes of the server's bandwidth to stop one slow
+// route from holding the whole file hostage.
+func (d *Download) raceLocked(w *worker) *segment {
+	if d.g.RaceMax <= 0 || d.opts.Static || !d.rangeOK || d.size <= 0 {
+		return nil
+	}
+	// What a fresh connection can expect. Not the median of who is left: in
+	// the tail that may be the straggler itself.
+	med := d.typConn
+	if med <= 0 && d.activeSecs > 0 && d.peakConns > 0 { // too quick to measure: average so far
+		med = float64(d.recv.Load()) / d.activeSecs / float64(d.peakConns)
+	}
+	if med <= 0 {
+		return nil
+	}
+	setup := math.Max(d.ttfb, 0.15)
+	now := time.Now()
+	var best *segment
+	var bestETA float64
+	var bestRem int64
+	for _, s := range d.segs {
+		o := s.w
+		if o == nil || s.racer != nil || o.cancel == nil || o.backoff || now.Sub(o.connAt) < time.Second {
+			continue
+		}
+		p, e := s.bounds()
+		rem := e - p
+		if rem <= 0 || rem > d.g.RaceMax {
+			continue
+		}
+		eta := math.Inf(1) // silent for a while: stalled, whatever its average says
+		if silent := now.Sub(time.Unix(0, o.lastByteAt.Load())).Seconds(); o.speed > 1 && silent < math.Max(1, 5*setup) {
+			eta = float64(rem) / o.speed
+		}
+		// Only worth it if a fresh connection at a typical speed clearly wins.
+		if eta < 1.5*(setup+float64(rem)/med)+0.5 {
+			continue
+		}
+		if best == nil || eta > bestETA {
+			best, bestETA, bestRem = s, eta, rem
+		}
+	}
+	if best == nil {
+		return nil
+	}
+	best.racer, best.raceOrig, best.raceETA, best.raceLogged = w, best.w.id, bestETA, false
+	best.mu.Lock()
+	best.race, best.winner = true, -1
+	best.mu.Unlock()
+	w.seg = best
+	if math.IsInf(bestETA, 1) {
+		d.eventLocked("race", "Racing the tail: #%d has stalled with %s left — #%d is fetching the same bytes, first to finish wins", best.raceOrig, HumanBytes(float64(bestRem)), w.id)
+	} else {
+		d.eventLocked("race", "Racing the tail: #%d needs ~%.0fs for its last %s — #%d is fetching the same bytes, first to finish wins", best.raceOrig, bestETA, HumanBytes(float64(bestRem)), w.id)
+	}
+	return best
+}
+
+// settleRacesLocked ends finished races: the losing connection is cut, and
+// the result goes in the log.
+func (d *Download) settleRacesLocked() {
+	for _, s := range d.segs {
+		if s.racer == nil && (s.raceLogged || s.raceETA == 0) {
+			continue
+		}
+		s.mu.Lock()
+		done, raced, win := s.pos >= s.end, s.race, s.winner
+		s.mu.Unlock()
+		if !done || !raced {
+			continue
+		}
+		for _, x := range []*worker{s.w, s.racer} {
+			if x != nil && x.cancel != nil {
+				x.evicted.Store(true)
+				x.cancel()
+			}
+		}
+		if s.raceLogged {
+			continue
+		}
+		s.raceLogged = true
+		switch {
+		case win >= 0 && win != s.raceOrig:
+			d.races++
+			if math.IsInf(s.raceETA, 1) {
+				d.eventLocked("race", "Tail race won by #%d — #%d had stalled", win, s.raceOrig)
+			} else {
+				d.eventLocked("race", "Tail race won by #%d — #%d was still ~%.0fs from done", win, s.raceOrig, s.raceETA)
+			}
+		case win == s.raceOrig:
+			d.eventLocked("race", "Tail race: #%d got there first after all", win)
+		}
+	}
 }
 
 // pickMirrorLocked prefers the source with the best expected per-connection speed
@@ -1269,7 +1448,8 @@ func (d *Download) runWorker(w *worker, seg *segment) {
 		d.mu.Lock()
 		m.active--
 		w.cancel = nil
-		seg.w, w.seg = nil, nil
+		seg.release(w)
+		w.seg = nil
 		seg = nil
 		evicted := w.evicted.Swap(false)
 		var fe *fetchErr
@@ -1362,8 +1542,8 @@ func (d *Download) lastErrSafe() string {
 
 func (d *Download) dropWorker(w *worker, seg *segment) {
 	d.mu.Lock()
-	if seg != nil && seg.w == w {
-		seg.w = nil
+	if seg != nil {
+		seg.release(w)
 	}
 	w.seg = nil
 	delete(d.workers, w.id)
@@ -1400,7 +1580,7 @@ func (d *Download) fetch(ctx context.Context, w *worker, s *segment, m *mirror, 
 		defer first.Body.Close()
 		stop := context.AfterFunc(ctx, func() { first.Body.Close() })
 		defer stop()
-		return d.readBody(ctx, w, s, m, first, respEnd(first, end), rangeOK, size)
+		return d.readBody(ctx, w, s, m, first, pos, respEnd(first, end))
 	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, src, nil)
 	if err != nil {
@@ -1464,7 +1644,7 @@ func (d *Download) fetch(ctx context.Context, w *worker, s *segment, m *mirror, 
 	default:
 		return &fetchErr{status: resp.StatusCode, msg: friendlyStatus(resp.StatusCode)}
 	}
-	return d.readBody(ctx, w, s, m, resp, respEnd(resp, end), rangeOK, size)
+	return d.readBody(ctx, w, s, m, resp, pos, respEnd(resp, end))
 }
 
 // respEnd is where a response's bytes stop: the end of its Content-Range, or end.
@@ -1478,10 +1658,10 @@ func respEnd(resp *http.Response, end int64) int64 {
 }
 
 // readBody streams a response into segment s, stopping wherever s now ends.
-// end is where this response stops, which can be before the segment's end.
-func (d *Download) readBody(ctx context.Context, w *worker, s *segment, m *mirror, resp *http.Response, end int64, rangeOK bool, size int64) error {
-	_, _ = rangeOK, size
-
+// at is the file offset of the response's first byte; end is where this
+// response stops, which can be before the segment's end. When two connections
+// race for the same piece, each only writes the bytes past the frontier.
+func (d *Download) readBody(ctx context.Context, w *worker, s *segment, m *mirror, resp *http.Response, at, end int64) error {
 	bp := bufPool.Get().(*[]byte)
 	defer bufPool.Put(bp)
 	buf := *bp
@@ -1489,34 +1669,45 @@ func (d *Download) readBody(ctx context.Context, w *worker, s *segment, m *mirro
 	lastFlush := time.Now()
 
 	flush := func() (bool, error) {
+		got := int64(fill)
 		s.mu.Lock()
 		p, e := s.pos, s.end
-		k := int64(fill)
+		var off int64 // bytes at the front of buf that are already on disk
+		if at < p {
+			off = min(p-at, got)
+		}
+		k := got - off
 		stop := false
-		if p+k >= e {
+		if p >= e {
+			k, stop = 0, true
+		} else if p+k >= e {
 			k, stop = e-p, true
 		}
 		if k > 0 {
-			if _, werr := d.file.WriteAt(buf[:k], p); werr != nil {
+			if _, werr := d.file.WriteAt(buf[off:off+k], p); werr != nil {
 				s.mu.Unlock()
 				return true, &fetchErr{msg: "disk write failed: " + werr.Error(), fatal: true}
 			}
 			s.pos = p + k
+			if stop && s.race {
+				s.winner = w.id
+			}
 		}
 		s.mu.Unlock()
+		at += got
 		fill = 0
 		lastFlush = time.Now()
+		w.connBytes.Add(got) // the connection's real speed, even for bytes it lost a race for
 		if k > 0 {
 			d.done.Add(k)
 			d.recv.Add(k)
-			w.connBytes.Add(k)
 			m.bytes.Add(k)
-			if err := d.limiter.Wait(ctx, k); err != nil {
-				return true, err
-			}
-			if err := d.mgr.limiter.Wait(ctx, k); err != nil {
-				return true, err
-			}
+		}
+		if err := d.limiter.Wait(ctx, got); err != nil {
+			return true, err
+		}
+		if err := d.mgr.limiter.Wait(ctx, got); err != nil {
+			return true, err
 		}
 		return stop, nil
 	}
@@ -1549,7 +1740,7 @@ func (d *Download) readBody(ctx context.Context, w *worker, s *segment, m *mirro
 					d.mu.Unlock()
 					return nil
 				}
-				if p, e := s.bounds(); p >= e || p >= end {
+				if p, e := s.bounds(); p >= e || at >= end {
 					return nil
 				}
 				return &fetchErr{msg: "connection closed early"}

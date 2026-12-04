@@ -31,15 +31,16 @@ type Greed struct {
 	Pipeline     int           `json:"-"`
 	DupBlocks    int           `json:"-"`
 	WebseedConns int           `json:"-"`
+	RaceMax      int64         `json:"-"` // HTTP endgame: re-fetch a straggling piece up to this size on a spare connection (0 = never)
 }
 
 var greedProfiles = map[string]Greed{
 	"polite": {Name: "polite", MaxConns: 8, InitConns: 4, SlowGain: 0.25, ProbeGain: 0.08, Rollback: -0.03, EvictRatio: 0.15,
 		Stall: 30 * time.Second, MinSteal: 512 << 10, MaxPeers: 80, HalfOpen: 15, Slots: 4, Pipeline: 8, DupBlocks: 2, WebseedConns: 2},
 	"fast": {Name: "fast", MaxConns: 32, InitConns: 8, SlowGain: 0.15, ProbeGain: 0.05, Rollback: -0.05, EvictRatio: 0.25,
-		Stall: 20 * time.Second, MinSteal: 128 << 10, MaxPeers: 200, HalfOpen: 40, Slots: 6, Pipeline: 16, DupBlocks: 2, WebseedConns: 4},
+		Stall: 20 * time.Second, MinSteal: 128 << 10, MaxPeers: 200, HalfOpen: 40, Slots: 6, Pipeline: 16, DupBlocks: 2, WebseedConns: 4, RaceMax: 4 << 20},
 	"greedy": {Name: "greedy", MaxConns: 128, InitConns: 16, SlowGain: 0.06, ProbeGain: 0.02, Rollback: -0.10, EvictRatio: 0.4,
-		Stall: 10 * time.Second, MinSteal: 64 << 10, SpreadIPs: true, MaxPeers: 500, HalfOpen: 100, Slots: 8, Pipeline: 48, DupBlocks: 4, WebseedConns: 8},
+		Stall: 10 * time.Second, MinSteal: 64 << 10, SpreadIPs: true, MaxPeers: 500, HalfOpen: 100, Slots: 8, Pipeline: 48, DupBlocks: 4, WebseedConns: 8, RaceMax: 16 << 20},
 }
 
 func GreedProfile(name string) Greed {

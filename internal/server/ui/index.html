@@ -1347,7 +1347,7 @@ function overview(P, d) {
   p.minis.replaceChildren();
   const mini = (v, l) => { const x = el("div", "mini"); x.append(el("b", "", v), el("span", "", l)); p.minis.append(x); };
   if (d.kind === "torrent" && t) { mini(String(t.unchokedUs), "peers sending"); mini(String(t.uploading), "we upload to"); mini(bytes(t.wasted), "spent on races"); }
-  else if (d.kind === "http" || d.kind === "video") { mini(String(d.steals), "pieces split"); mini(String(d.evictions), "slow ones replaced"); mini({ slowstart: "Ramping", probe: "Tuning", hold: "Holding", fixed: "Fixed" }[d.phase] || "—", d.learned ? "started from memory" : "strategy"); }
+  else if (d.kind === "http" || d.kind === "video") { mini(String(d.steals), "pieces split"); mini(String(d.evictions), "slow ones replaced"); if (d.races) mini(String(d.races), "tail races won"); mini({ slowstart: "Ramping", probe: "Tuning", hold: "Holding", fixed: "Fixed" }[d.phase] || "—", d.learned ? "started from memory" : "strategy"); }
 }
 
 function graph(svg, hist, label, d) {
@@ -1360,7 +1360,7 @@ function graph(svg, hist, label, d) {
 }
 
 const KIND = {
-  ramp: ["ramp", ""], split: ["split", "hot"], evict: ["swap", "gold"], throttle: ["limit", "bad"], learn: ["learned", "ok"], mirror: ["mirror", "gold"], error: ["error", "bad"],
+  ramp: ["ramp", ""], split: ["split", "hot"], evict: ["swap", "gold"], throttle: ["limit", "bad"], race: ["race", "hot"], share: ["share", "ok"], learn: ["learned", "ok"], mirror: ["mirror", "gold"], error: ["error", "bad"],
   done: ["done", "ok"], tracker: ["tracker", ""], dht: ["DHT", ""], pex: ["PEX", ""], meta: ["details", ""], peer: ["swarm", ""], hash: ["check", "ok"], endgame: ["endgame", "hot"],
   webseed: ["web seed", "gold"], check: ["disk", ""], seed: ["sharing", "ok"], spread: ["edges", "hot"], info: ["note", ""], zip: ["zip", "gold"], focus: ["stream", "hot"], lan: ["LAN", "ok"], files: ["files", ""],
 };
