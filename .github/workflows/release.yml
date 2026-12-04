@@ -1,0 +1,39 @@
+name: Release
+
+# Push a tag like v2.0.0 and this builds every program, the browser extension and a
+# SHA256SUMS file, then publishes them as a GitHub release.
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - run: go test ./...
+      - name: Build
+        run: |
+          set -e
+          VERSION="${GITHUB_REF_NAME#v}"
+          mkdir dist
+          for target in windows/amd64 windows/arm64 darwin/amd64 darwin/arm64 linux/amd64 linux/arm64; do
+            os="${target%/*}"; arch="${target#*/}"
+            name="$os"; [ "$os" = darwin ] && name=macos
+            ext=""; [ "$os" = windows ] && ext=".exe"
+            CGO_ENABLED=0 GOOS="$os" GOARCH="$arch" go build -trimpath \
+              -ldflags="-s -w -X main.version=$VERSION" \
+              -o "dist/glutton-$name-$arch$ext" .
+          done
+          (cd extension && zip -qr ../dist/glutton-extension.zip .)
+          (cd dist && sha256sum * > SHA256SUMS)
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "$GITHUB_REF_NAME" dist/* --title "Glutton $GITHUB_REF_NAME" --generate-notes

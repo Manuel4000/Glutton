@@ -1,0 +1,547 @@
+// Glutton — a fast, adaptive download manager.
+package main
+
+import (
+	"bytes"
+	"context"
+	"crypto/sha1"
+	"encoding/base64"
+	"encoding/hex"
+	"encoding/json"
+	"fmt"
+	"net"
+	"net/http"
+	"os"
+	"os/exec"
+	"os/signal"
+	"path/filepath"
+	"runtime"
+	"strconv"
+	"strings"
+	"syscall"
+	"time"
+
+	"glutton/internal/engine"
+	"glutton/internal/server"
+)
+
+// version is set at release time with -ldflags "-X main.version=…".
+var version = "2.0.0"
+
+const usage = `Glutton %s — fast, adaptive downloads
+
+  glutton                         open the Glutton app in your browser
+  glutton <url> [options]         download in this terminal (http, magnet, .torrent)
+  glutton add <url|curl> [...]    send links to the running app
+  glutton peek <zip-url> [file...]  list a remote zip, or pull just some files out of it
+  glutton grab <page-url>         list every downloadable file on a web page
+  glutton serve [--listen addr] [--no-open]   run the app (headless OK)
+  glutton token                   print the API token (for the browser extension)
+
+Download options:
+  -o, --output NAME        file name
+  -d, --dir DIR            folder (default: ~/Downloads)
+  -c, --connections N      max parallel connections (default: from mode)
+      --init N             starting connections (default: learned per host, else 4)
+  -m, --mirror URL         another source for the same file (repeatable)
+      --checksum ALGO:HEX  verify when done (sha256:…, sha1:…, md5:…)
+      --seq                sequential mode (play media while it downloads)
+  -l, --limit RATE         speed limit, e.g. 5M or 800K
+  -H, --header "K: V"      extra request header (repeatable)
+      --curl "CMD"         paste a browser "Copy as cURL" command
+      --static             classic fixed N-way split (for comparison)
+      --json               print a JSON summary when done
+  -q, --quiet              no progress bar
+`
+
+func main() {
+	args := os.Args[1:]
+	if len(args) == 0 {
+		runApp("127.0.0.1:7171", true)
+		return
+	}
+	switch args[0] {
+	case "-h", "--help", "help":
+		fmt.Printf(usage, version)
+	case "-v", "--version", "version":
+		fmt.Println("glutton", version)
+	case "serve", "app":
+		listen, open := "127.0.0.1:7171", true
+		for i := 1; i < len(args); i++ {
+			switch args[i] {
+			case "--listen", "-l":
+				if i+1 < len(args) {
+					i++
+					listen = args[i]
+				}
+			case "--no-open":
+				open = false
+			}
+		}
+		runApp(listen, open)
+	case "token":
+		fmt.Println(server.LoadToken(dataDir()))
+	case "add":
+		if err := addRemote(args[1:]); err != nil {
+			fmt.Fprintln(os.Stderr, "glutton:", err)
+			os.Exit(1)
+		}
+	case "get":
+		os.Exit(runGet(args[1:]))
+	case "peek":
+		os.Exit(runPeek(args[1:]))
+	case "grab":
+		os.Exit(runGrab(args[1:]))
+	default:
+		os.Exit(runGet(args))
+	}
+}
+
+func dataDir() string {
+	if d := os.Getenv("GLUTTON_HOME"); d != "" {
+		return d
+	}
+	base, err := os.UserConfigDir()
+	if err != nil {
+		base, _ = os.UserHomeDir()
+	}
+	dir := filepath.Join(base, "Glutton")
+	// Carry data over from Velox (Glutton's earlier name), but only a folder that really is ours:
+	// another program could also be called Velox.
+	if _, err := os.Stat(dir); os.IsNotExist(err) {
+		old := filepath.Join(base, "Velox")
+		if b, err := os.ReadFile(filepath.Join(old, "settings.json")); err == nil &&
+			strings.Contains(string(b), `"downloadDir"`) && strings.Contains(string(b), `"initConns"`) {
+			os.Rename(old, dir)
+		}
+	}
+	return dir
+}
+
+// ---------- app mode ----------
+
+func runApp(listen string, open bool) {
+	ln, err := net.Listen("tcp", listen)
+	if err != nil {
+		// Already running? Just open it.
+		if isGlutton(listen) {
+			fmt.Println("Glutton is already running at http://" + displayAddr(listen))
+			if open {
+				openBrowser("http://" + displayAddr(listen))
+			}
+			return
+		}
+		fmt.Fprintln(os.Stderr, "glutton: cannot listen on", listen+":", err)
+		os.Exit(1)
+	}
+	mgr := engine.NewManager(dataDir(), true)
+	srv := server.New(mgr, dataDir(), listen)
+	url := "http://" + displayAddr(listen)
+	fmt.Printf("Glutton %s running at %s  (Ctrl+C to quit)\n", version, url)
+	if open {
+		go func() { time.Sleep(300 * time.Millisecond); openBrowser(url) }()
+	}
+	go func() {
+		if err := http.Serve(ln, srv); err != nil {
+			fmt.Fprintln(os.Stderr, "glutton:", err)
+		}
+	}()
+	sig := make(chan os.Signal, 1)
+	signal.Notify(sig, os.Interrupt, syscall.SIGTERM)
+	<-sig
+	fmt.Println("\nSaving progress…")
+	mgr.Shutdown()
+}
+
+func displayAddr(listen string) string {
+	host, port, err := net.SplitHostPort(listen)
+	if err != nil {
+		return listen
+	}
+	if host == "" || host == "0.0.0.0" || host == "::" {
+		host = "127.0.0.1"
+	}
+	return net.JoinHostPort(host, port)
+}
+
+func isGlutton(listen string) bool {
+	c := &http.Client{Timeout: 2 * time.Second}
+	resp, err := c.Get("http://" + displayAddr(listen) + "/api/ping")
+	if err != nil {
+		return false
+	}
+	defer resp.Body.Close()
+	return resp.Header.Get("X-Glutton") != ""
+}
+
+func openBrowser(url string) {
+	var cmd *exec.Cmd
+	switch runtime.GOOS {
+	case "windows":
+		cmd = exec.Command("rundll32", "url.dll,FileProtocolHandler", url)
+	case "darwin":
+		cmd = exec.Command("open", url)
+	default:
+		cmd = exec.Command("xdg-open", url)
+	}
+	_ = cmd.Start()
+}
+
+func addRemote(args []string) error {
+	if len(args) == 0 {
+		return fmt.Errorf("usage: glutton add <url> [url…]")
+	}
+	listen := "127.0.0.1:7171"
+	if !isGlutton(listen) {
+		return fmt.Errorf("the Glutton app is not running (start it with: glutton)")
+	}
+	tok := server.LoadToken(dataDir())
+	for _, u := range args {
+		body, _ := json.Marshal(map[string]any{"urls": []string{u}})
+		req, _ := http.NewRequest("POST", "http://"+listen+"/api/downloads", bytes.NewReader(body))
+		req.Header.Set("X-Glutton-Token", tok)
+		req.Header.Set("Content-Type", "application/json")
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			return err
+		}
+		resp.Body.Close()
+		if resp.StatusCode >= 300 {
+			return fmt.Errorf("app rejected %s (%s)", u, resp.Status)
+		}
+		fmt.Println("added", u)
+	}
+	return nil
+}
+
+// ---------- terminal download ----------
+
+func runGet(args []string) int {
+	var o engine.Options
+	var urls []string
+	jsonOut, quiet := false, false
+	need := func(i *int) string {
+		if *i+1 >= len(args) {
+			fmt.Fprintf(os.Stderr, "glutton: %s needs a value\n", args[*i])
+			os.Exit(2)
+		}
+		*i++
+		return args[*i]
+	}
+	for i := 0; i < len(args); i++ {
+		a := args[i]
+		if k, v, ok := strings.Cut(a, "="); ok && strings.HasPrefix(a, "--") {
+			args = append(args[:i+1], append([]string{v}, args[i+1:]...)...)
+			args[i] = k
+			a = k
+		}
+		switch a {
+		case "-o", "--output":
+			o.Filename = need(&i)
+		case "-d", "--dir":
+			o.Dir = need(&i)
+		case "-c", "--connections":
+			o.MaxConns, _ = strconv.Atoi(need(&i))
+		case "--init":
+			o.InitConns, _ = strconv.Atoi(need(&i))
+		case "-m", "--mirror":
+			urls = append(urls, need(&i))
+		case "--checksum", "--sha256":
+			v := need(&i)
+			if a == "--sha256" {
+				v = "sha256:" + v
+			}
+			o.Checksum = v
+		case "--seq", "--sequential":
+			o.Sequential = true
+		case "-l", "--limit":
+			r, err := engine.ParseRate(need(&i))
+			if err != nil {
+				fmt.Fprintln(os.Stderr, "glutton:", err)
+				return 2
+			}
+			o.RateLimit = r
+		case "-H", "--header":
+			k, v, ok := strings.Cut(need(&i), ":")
+			if ok {
+				if o.Headers == nil {
+					o.Headers = map[string]string{}
+				}
+				o.Headers[strings.TrimSpace(k)] = strings.TrimSpace(v)
+			}
+		case "--curl":
+			urls = append([]string{need(&i)}, urls...)
+		case "--static":
+			o.Static = true
+		case "--json":
+			jsonOut = true
+		case "-q", "--quiet":
+			quiet = true
+		default:
+			if strings.HasPrefix(a, "-") {
+				fmt.Fprintf(os.Stderr, "glutton: unknown option %s\n\n", a)
+				fmt.Fprintf(os.Stderr, usage, version)
+				return 2
+			}
+			if strings.HasSuffix(strings.ToLower(a), ".torrent") {
+				if b, err := os.ReadFile(a); err == nil {
+					o.Torrent = base64.StdEncoding.EncodeToString(b)
+					continue
+				}
+			}
+			urls = append([]string{a}, urls...)
+		}
+	}
+	if len(urls) == 0 && o.Torrent == "" {
+		fmt.Fprintf(os.Stderr, usage, version)
+		return 2
+	}
+	// Primary URL first: positional/curl arguments were prepended in order.
+	o.URLs = urls
+
+	mgr := engine.NewManager(dataDir(), false)
+	key := sha1.Sum([]byte(strings.Join(o.URLs, "\n") + "|" + o.Filename + "|" + o.Dir))
+	resumeDir := filepath.Join(dataDir(), "resume")
+	os.MkdirAll(resumeDir, 0o755)
+	statePath := filepath.Join(resumeDir, hex.EncodeToString(key[:8])+".json")
+
+	var d *engine.Download
+	if !o.Static {
+		if rd, ok := mgr.ImportState(statePath, o); ok {
+			d = rd
+			if !quiet {
+				fmt.Fprintln(os.Stderr, "Resuming previous download…")
+			}
+		}
+	}
+	if d == nil {
+		var err error
+		d, err = mgr.Add(o)
+		if err != nil {
+			fmt.Fprintln(os.Stderr, "glutton:", err)
+			return 1
+		}
+	}
+
+	doneCh := make(chan struct{})
+	mgr.SetOnDone(func(*engine.Download) {})
+	sig := make(chan os.Signal, 1)
+	signal.Notify(sig, os.Interrupt, syscall.SIGTERM)
+
+	t := time.NewTicker(200 * time.Millisecond)
+	defer t.Stop()
+	start := time.Now()
+	go func() {
+		for {
+			v := d.View(false)
+			if v.Status == engine.StatusDone || v.Status == engine.StatusError {
+				close(doneCh)
+				return
+			}
+			time.Sleep(100 * time.Millisecond)
+		}
+	}()
+	tty := !quiet && isTTY()
+	for {
+		select {
+		case <-sig:
+			mgr.Pause(d.ID)
+			mgr.ExportState(d, statePath)
+			fmt.Println("\nPaused. Run the same command again to resume.")
+			return 130
+		case <-doneCh:
+			v := d.View(true)
+			if tty {
+				fmt.Print("\r\x1b[2K")
+			}
+			os.Remove(statePath)
+			if v.Status == engine.StatusError {
+				fmt.Fprintln(os.Stderr, "✗", v.Error)
+				return 1
+			}
+			el := time.Since(start).Seconds()
+			if jsonOut {
+				out, _ := json.Marshal(map[string]any{"file": v.Path, "bytes": v.Size, "seconds": el,
+					"mbps": float64(v.Size) / el / 1e6 * 8, "MBps": float64(v.Size) / el / (1 << 20),
+					"peakConns": v.PeakConns, "steals": v.Steals, "evictions": v.Evictions, "verify": v.Verify, "history": mbList(v.History)})
+				fmt.Println(string(out))
+			} else if !quiet {
+				extra := ""
+				if v.Verify == "ok" {
+					extra = ", checksum verified"
+				}
+				if v.Kind == "torrent" {
+					fmt.Printf("✓ %s\n  %s in %s — %s/s average, up to %d peers, %s uploaded\n",
+						v.Path, engine.HumanBytes(float64(v.Size)), fmtDur(el), engine.HumanBytes(float64(v.Size)/el),
+						v.PeakConns, engine.HumanBytes(float64(v.Uploaded)))
+				} else {
+					fmt.Printf("✓ %s\n  %s in %s — %s/s average, peak %d connections, %d splits, %d reconnects%s\n",
+						v.Path, engine.HumanBytes(float64(v.Size)), fmtDur(el), engine.HumanBytes(float64(v.Size)/el),
+						v.PeakConns, v.Steals, v.Evictions, extra)
+				}
+			}
+			return 0
+		case <-t.C:
+			if tty {
+				fmt.Print("\r\x1b[2K" + progressLine(d.View(d.View(false).Kind == "torrent")))
+			}
+		}
+	}
+}
+
+func isTTY() bool {
+	fi, err := os.Stdout.Stat()
+	return err == nil && fi.Mode()&os.ModeCharDevice != 0
+}
+
+func fmtDur(s float64) string {
+	d := time.Duration(s * float64(time.Second))
+	if d < time.Minute {
+		return fmt.Sprintf("%.1fs", s)
+	}
+	return d.Round(time.Second).String()
+}
+
+func progressLine(v engine.View) string {
+	name := v.Filename
+	if len([]rune(name)) > 28 {
+		r := []rune(name)
+		name = string(r[:12]) + "…" + string(r[len(r)-15:])
+	}
+	if v.Status == engine.StatusProbing || v.Status == engine.StatusQueued {
+		return fmt.Sprintf("%-28s  connecting…", name)
+	}
+	const width = 30
+	bar := make([]rune, width)
+	if v.Map != "" {
+		cells, _ := base64.StdEncoding.DecodeString(v.Map)
+		for i := range bar {
+			lo, hi := i*len(cells)/width, max((i+1)*len(cells)/width, i*len(cells)/width+1)
+			sum := 0
+			for _, c := range cells[lo:min(hi, len(cells))] {
+				sum += int(min(c, 10))
+			}
+			f := float64(sum) / float64(10*(hi-lo))
+			bar[i] = map[bool]rune{true: '█', false: '░'}[f > 0.95]
+			if f > 0.25 && f <= 0.95 {
+				bar[i] = '▒'
+			}
+		}
+	} else if v.Size > 0 {
+		// Piece map: each cell shows how much of its byte range is done.
+		pending := make([]float64, width)
+		cell := float64(v.Size) / width
+		for _, s := range v.Segs {
+			for c := int(float64(s.P) / cell); c < width && float64(c)*cell < float64(s.E); c++ {
+				lo := max(float64(s.P), float64(c)*cell)
+				hi := min(float64(s.E), float64(c+1)*cell)
+				if hi > lo {
+					pending[c] += (hi - lo) / cell
+				}
+			}
+		}
+		for i := range bar {
+			switch f := 1 - pending[i]; {
+			case f > 0.95:
+				bar[i] = '█'
+			case f > 0.6:
+				bar[i] = '▓'
+			case f > 0.25:
+				bar[i] = '▒'
+			default:
+				bar[i] = '░'
+			}
+		}
+	} else {
+		for i := range bar {
+			bar[i] = '░'
+		}
+	}
+	pct := "  ?  "
+	if v.Size > 0 {
+		pct = fmt.Sprintf("%5.1f%%", float64(v.Done)*100/float64(v.Size))
+	}
+	eta := ""
+	if v.ETA > 0 {
+		eta = " ETA " + fmtDur(v.ETA)
+	}
+	unit := "conn"
+	if v.Kind == "torrent" {
+		unit = "peers"
+		if v.Torrent != nil && v.Size <= 0 {
+			return fmt.Sprintf("%-28s  %s — %d peers, %d known", name, v.Torrent.Phase, v.Torrent.Peers, v.Torrent.Known)
+		}
+	}
+	return fmt.Sprintf("%-28s %s %s %9s/s  %2d %s%s", name, string(bar), pct,
+		engine.HumanBytes(v.Speed), v.Conns, unit, eta)
+}
+
+func mbList(h []float64) []float64 {
+	out := make([]float64, len(h))
+	for i, x := range h {
+		out[i] = float64(int(x/(1<<20)*10)) / 10
+	}
+	return out
+}
+
+func runPeek(args []string) int {
+	if len(args) == 0 {
+		fmt.Fprintln(os.Stderr, "usage: glutton peek <zip-url> [file-inside ...]")
+		return 2
+	}
+	mgr := engine.NewManager(dataDir(), false)
+	if len(args) == 1 {
+		l, err := mgr.ListZip(context.Background(), args[0], nil)
+		if err != nil {
+			fmt.Fprintln(os.Stderr, "glutton:", err)
+			return 1
+		}
+		for _, e := range l.Entries {
+			if !e.Dir {
+				fmt.Printf("%10s  %s\n", engine.HumanBytes(float64(e.Size)), e.Name)
+			}
+		}
+		fmt.Printf("\n%d files in a %s archive, read with %d requests (%s)\n", len(l.Entries), engine.HumanBytes(float64(l.Size)), l.Requests, engine.HumanBytes(float64(l.Fetched)))
+		return 0
+	}
+	d, err := mgr.Add(engine.Options{URLs: args[:1], ZipEntries: args[1:], Dir: "."})
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "glutton:", err)
+		return 1
+	}
+	for {
+		v := d.View(true)
+		if v.Status == engine.StatusDone || v.Status == engine.StatusError {
+			for _, e := range v.Events {
+				fmt.Println(" ", e.M)
+			}
+			if v.Status == engine.StatusError {
+				fmt.Fprintln(os.Stderr, "✗", v.Error)
+				return 1
+			}
+			return 0
+		}
+		time.Sleep(200 * time.Millisecond)
+	}
+}
+
+func runGrab(args []string) int {
+	if len(args) == 0 {
+		fmt.Fprintln(os.Stderr, "usage: glutton grab <page-url>")
+		return 2
+	}
+	links, title, err := engine.NewManager(dataDir(), false).Grab(context.Background(), args[0])
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "glutton:", err)
+		return 1
+	}
+	fmt.Printf("%s — %d files\n", title, len(links))
+	for _, l := range links {
+		size := ""
+		if l.Size > 0 {
+			size = engine.HumanBytes(float64(l.Size))
+		}
+		fmt.Printf("%-12s %9s  %s\n", l.Category, size, l.URL)
+	}
+	return 0
+}

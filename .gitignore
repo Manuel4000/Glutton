@@ -1,0 +1,20 @@
+# Built programs (GitHub Releases carries these)
+/bin/
+/dist/
+/glutton
+/glutton.exe
+/testserver
+/btlab
+*.test
+*.out
+
+# Local test data
+/tmp/
+*.torrent
+*.iso
+
+# Editors and OS
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/

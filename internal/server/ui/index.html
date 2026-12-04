@@ -1,0 +1,1252 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Glutton</title>
+<link rel="icon" href="/assets/favicon.png">
+<style>
+/* ===== Tokens — sampled from the mascot engraving ===== */
+:root {
+  --paper: #8EBDA3;       /* mint paper, matches the poster so it blends */
+  --paper-hi: #A4CDB6;    /* raised surfaces */
+  --paper-lo: #82B096;    /* recessed */
+  --ink: #111311;         /* engraving ink */
+  --ink-2: #2C3833;       /* secondary text */
+  --ink-3: #46574F;       /* tertiary, large text only */
+  --rule: rgba(17, 19, 17, .22);
+  --gold: #D6A632;
+  --gold-hi: #EBC650;
+  --teeth: #F1E2A4;
+  --rat: #E8587A;
+  --maw: #0A0B0A;
+  --maw-2: #171C19;
+  --maw-3: #24302A;
+  --on-maw: #A9D0BD;
+  --on-maw-2: #6E8F80;
+  --danger: #8F2A1C;
+  --ok: #1F5E3E;
+  --surface: var(--paper-hi);
+  --page: var(--paper);
+  --text: var(--ink);
+  --text-2: var(--ink-2);
+  --text-3: var(--ink-3);
+
+  --display: "Bodoni 72", "Bodoni MT", "Didot", "Big Caslon", "Libre Bodoni", "Playfair Display", Georgia, "Times New Roman", serif;
+  --sans: "Segoe UI Variable Text", "Segoe UI", -apple-system, BlinkMacSystemFont, "SF Pro Text", system-ui, Roboto, "Helvetica Neue", sans-serif;
+
+  --s1: 12px; --s2: 13.5px; --s3: 15px; --s4: 18px; --s5: 24px; --s6: 34px; --s7: 56px; --s8: 88px;
+  --r-sm: 6px; --r: 10px; --r-lg: 16px;
+  --hatch: repeating-linear-gradient(135deg, rgba(17,19,17,.55) 0 1px, transparent 1px 4px);
+  color-scheme: light;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --page: #0D110F; --surface: #141A17; --paper-lo: #101512;
+    --text: #CBE3D6; --text-2: #93B3A4; --text-3: #6E8F80; --rule: rgba(169, 208, 189, .16);
+    --danger: #FF8A6B; --ok: #7FD1A4;
+    --hatch: repeating-linear-gradient(135deg, rgba(10,11,10,.6) 0 1px, transparent 1px 4px);
+    color-scheme: dark;
+  }
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; background: var(--page); color: var(--text); font: var(--s3)/1.45 var(--sans); -webkit-font-smoothing: antialiased; }
+body::before { /* paper grain */
+  content: ""; position: fixed; inset: 0; pointer-events: none; z-index: 0; opacity: .5; mix-blend-mode: multiply;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 0.07 0 0 0 0 0.08 0 0 0 0 0.07 0 0 0 .09 0'/%3E%3C/filter%3E%3Crect width='160' height='160' filter='url(%23n)'/%3E%3C/svg%3E");
+}
+@media (prefers-color-scheme: dark) { body::before { opacity: .25; mix-blend-mode: screen; } }
+button, input, select, textarea { font: inherit; color: inherit; }
+button { cursor: pointer; }
+[hidden] { display: none !important; }
+:focus-visible { outline: 2px solid var(--gold); outline-offset: 2px; border-radius: 4px; }
+.num { font-variant-numeric: tabular-nums lining-nums; }
+.serif { font-family: var(--display); }
+.sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+
+/* ===== App shell: poster | plate | focus ===== */
+.app { position: relative; z-index: 1; height: 100vh; display: grid; grid-template-columns: 330px minmax(320px, 400px) minmax(0, 1fr);
+  grid-template-rows: auto minmax(0, 1fr); grid-template-areas: "poster feed feed" "poster plate focus"; }
+
+/* ----- Poster ----- */
+.poster { grid-area: poster; display: flex; flex-direction: column; gap: 18px; padding: 18px 18px 16px; overflow: auto; border-right: 1px solid var(--rule); }
+.frame { position: relative; margin: -18px -18px 0; }
+.art { position: relative; container-type: inline-size; line-height: 0; overflow: hidden; background: #8EBDA3; aspect-ratio: 1033 / 1330;
+  -webkit-mask-image: linear-gradient(to bottom, #000 86%, transparent); mask-image: linear-gradient(to bottom, #000 86%, transparent); }
+@media (prefers-color-scheme: dark) { .frame { margin: 0; } .art { border-radius: 12px; } }
+.art img { width: 100%; height: auto; display: block; }
+.mouth { position: absolute; left: 19%; width: 62%; top: 45cqw; height: 33cqw; display: flex; flex-direction: column; align-items: center; justify-content: center;
+  text-align: center; line-height: 1.1; color: var(--on-maw); padding: 0 2cqw; }
+.mouth > * { flex: none; }
+.m-kicker { font-family: var(--display); font-style: italic; font-size: 4.6cqw; color: var(--on-maw-2); margin: 0 0 1.2cqw; letter-spacing: .01em; }
+.m-big { font-family: var(--display); font-size: 17cqw; color: var(--gold-hi); margin: 0; line-height: .95; letter-spacing: -.01em; font-variant-numeric: lining-nums tabular-nums; }
+.m-big.word { font-style: italic; font-size: 14cqw; }
+.m-sub { font-size: 4.2cqw; margin: 1.6cqw 0 0; color: var(--on-maw); max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.m-name { font-family: var(--display); font-size: 5.4cqw; margin: 0 0 1.4cqw; color: var(--teeth); max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+.brand { display: flex; flex-direction: column; align-items: center; gap: 4px; margin-top: -2px; text-align: center; }
+.brand .wm { font: 400 46px/1 var(--display); letter-spacing: -.02em; }
+.brand em { font: italic 400 var(--s3)/1.2 var(--display); color: var(--text-2); }
+.appetite { display: grid; gap: 8px; }
+.appetite h2, .meter h2 { margin: 0; font: 400 var(--s5)/1 var(--display); letter-spacing: -.005em; }
+.ap-row { display: flex; justify-content: space-between; align-items: baseline; }
+.ap-seg { display: grid; grid-template-columns: repeat(3, 1fr); border: 1.5px solid var(--text); border-radius: 999px; padding: 3px; }
+.ap-seg button { border: 0; background: none; padding: 6px 0; border-radius: 999px; font: 500 var(--s2)/1.2 var(--sans); color: var(--text-2); transition: background .15s, color .15s; }
+.ap-seg button[aria-pressed=true] { background: var(--text); color: var(--page); }
+.ap-seg button[data-g=greedy][aria-pressed=true] { background: var(--rat); color: #1a0a10; }
+.ap-desc { margin: 0; font-size: var(--s2); color: var(--text-2); min-height: 2.9em; }
+.meter { display: grid; gap: 4px; }
+.meter .big { font: 400 var(--s7)/.9 var(--display); letter-spacing: -.02em; }
+.meter .big small { font: 500 var(--s4)/1 var(--sans); color: var(--text-2); letter-spacing: 0; margin-left: 6px; }
+.meter .sub { font-size: var(--s2); color: var(--text-2); }
+#spark { width: 100%; height: 44px; display: block; margin-top: 6px; }
+.poster-foot { margin-top: auto; display: flex; justify-content: space-between; align-items: center; gap: 10px; padding-top: 8px; border-top: 1px solid var(--rule); font-size: var(--s1); color: var(--text-2); }
+.keys kbd { font: 11px var(--sans); border: 1px solid var(--rule); border-bottom-width: 2px; border-radius: 4px; padding: 0 4px; margin-right: 2px; color: var(--text); }
+
+/* ----- Topbar (narrow screens, replaces the poster) ----- */
+.topbar { display: none; grid-area: top; align-items: center; gap: 12px; padding: 10px 16px; border-bottom: 1px solid var(--rule); }
+.topbar img { width: 38px; height: 38px; border-radius: 50%; border: 1.5px solid var(--text); }
+.topbar .wm { font: 400 var(--s5)/1 var(--display); }
+.topbar .tb-status { flex: 1; min-width: 0; font-size: var(--s2); color: var(--text-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.topbar .tb-status b { font: 400 var(--s4)/1 var(--display); color: var(--text); margin-right: 6px; }
+
+/* ----- Feed bar ----- */
+.feed { grid-area: feed; padding: 18px 24px 14px; border-bottom: 1px solid var(--rule); }
+.feed-row { display: flex; gap: 10px; align-items: stretch; }
+.feed-box { flex: 1; min-width: 0; display: flex; align-items: stretch; border: 1.5px solid var(--text); border-radius: var(--r); background: var(--surface); transition: box-shadow .15s; }
+.feed-box:focus-within { box-shadow: 0 0 0 4px color-mix(in srgb, var(--gold) 45%, transparent); }
+#input { flex: 1; min-width: 0; border: 0; background: transparent; resize: none; padding: 13px 14px; font-size: var(--s4); line-height: 1.35; outline: none; max-height: 150px; }
+#input::placeholder { color: var(--text-3); font-family: var(--display); font-style: italic; }
+.btn-go { display: inline-flex; align-items: center; gap: 8px; border: 0; margin: 5px; padding: 0 18px 0 14px; border-radius: 7px; background: var(--gold); color: var(--ink); font-weight: 650; font-size: var(--s3); }
+.btn-go:hover { background: var(--gold-hi); }
+.btn-go svg { width: 18px; height: 18px; }
+.hint { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; margin-top: 10px; min-height: 28px; font-size: var(--s2); color: var(--text-2); }
+#parsed { margin-right: auto; }
+#parsed.ok { color: var(--text); }
+#parsed.bad { color: var(--danger); }
+.h-mob { display: none; }
+@media (max-width: 860px) { .h-mob { display: inline; } }
+.chip { border: 1.25px solid var(--text); background: transparent; border-radius: 999px; padding: 3px 12px; font-size: var(--s2); color: var(--text); white-space: nowrap; }
+.chip:hover { background: var(--text); color: var(--page); }
+.chip.hot { background: var(--rat); border-color: var(--rat); color: #1a0a10; }
+.chip.hot:hover { filter: brightness(1.06); }
+.chip.quiet { border-color: transparent; color: var(--text-2); text-decoration: underline; text-underline-offset: 3px; text-decoration-color: var(--rule); }
+.chip.quiet:hover { background: none; color: var(--text); }
+kbd.k { font: 11.5px var(--sans); border: 1px solid var(--rule); border-bottom-width: 2px; border-radius: 4px; padding: 0 5px; }
+.opts { display: none; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 10px 14px; margin-top: 12px; padding: 14px; border: 1px dashed var(--rule); border-radius: var(--r); }
+.opts.open { display: grid; }
+.field label { display: block; font-size: var(--s1); color: var(--text-2); margin-bottom: 4px; }
+.field input[type=text], .field input[type=number], .field select, .field textarea { width: 100%; border: 1.25px solid var(--rule); background: var(--surface); border-radius: var(--r-sm); padding: 7px 9px; font-size: var(--s2); color: var(--text); }
+.field textarea { resize: vertical; min-height: 38px; }
+.field.wide { grid-column: 1 / -1; }
+.check { display: flex; gap: 9px; align-items: flex-start; font-size: var(--s2); line-height: 1.35; }
+.check input { accent-color: var(--ink); width: 16px; height: 16px; margin: 1px 0 0; flex: none; }
+@media (prefers-color-scheme: dark) { .check input { accent-color: var(--gold); } }
+
+/* ----- Plate (download list) ----- */
+.plate { grid-area: plate; display: flex; flex-direction: column; min-height: 0; border-right: 1px solid var(--rule); }
+.plate-head { display: flex; align-items: baseline; gap: 12px; padding: 18px 20px 10px; }
+.plate-head h2 { margin: 0; font: 400 var(--s5)/1 var(--display); }
+.plate-head .count { color: var(--text-2); font-size: var(--s2); white-space: nowrap; }
+.filters { margin-left: auto; display: flex; gap: 2px; }
+.filters button { border: 0; background: none; padding: 3px 9px; border-radius: 999px; font-size: var(--s1); color: var(--text-2); }
+.filters button[aria-pressed=true] { background: var(--text); color: var(--page); }
+.list { flex: 1; overflow: auto; padding: 0 10px 20px; }
+.dish { position: relative; width: 100%; display: grid; grid-template-columns: 30px minmax(0, 1fr) auto; gap: 4px 12px; align-items: center; text-align: left;
+  border: 0; background: none; padding: 13px 12px 14px; border-radius: var(--r); color: var(--text); }
+.dish + .dish::before { content: ""; position: absolute; left: 12px; right: 12px; top: 0; border-top: 1px solid var(--rule); }
+.dish:hover { background: color-mix(in srgb, var(--surface) 55%, transparent); }
+.dish[aria-current=true] { background: var(--surface); box-shadow: inset 3px 0 0 var(--gold); }
+.dish[aria-current=true]::before, .dish[aria-current=true] + .dish::before { border-color: transparent; }
+.glyph { width: 30px; height: 30px; grid-row: 1 / span 2; align-self: start; margin-top: 1px; color: var(--text); }
+.d-name { font: 400 var(--s4)/1.2 var(--display); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.d-meta { grid-column: 2; display: flex; flex-wrap: wrap; gap: 2px 12px; font-size: var(--s1); color: var(--text-2); }
+.d-meta .bad { color: var(--danger); }
+.d-meta .good { color: var(--ok); }
+.d-eta { grid-column: 3; grid-row: 1 / span 2; text-align: right; align-self: center; line-height: 1; min-width: 64px; }
+.d-eta b { display: block; font: 400 var(--s5)/1 var(--display); font-variant-numeric: lining-nums tabular-nums; }
+.d-eta small { display: block; font-size: var(--s1); color: var(--text-2); margin-top: 3px; }
+.d-eta.done b { color: var(--ok); font-style: italic; }
+.d-eta.bad b { color: var(--danger); font-style: italic; }
+.d-eta.quiet b { color: var(--text-2); font-style: italic; font-size: var(--s4); }
+.bar { grid-column: 2 / span 2; position: relative; height: 9px; margin-top: 6px; border: 1.25px solid var(--text); border-radius: 3px; overflow: visible; }
+.bar i { position: absolute; inset: 0 auto 0 0; background: var(--gold); background-image: var(--hatch); border-radius: 1.5px; transition: width .45s ease; }
+.bar .fork { position: absolute; top: 50%; width: 22px; height: 22px; transform: translate(-30%, -50%); color: var(--text); transition: left .45s ease; }
+.dish.completed .bar i, .dish.seeding .bar i { background-color: transparent; background-image: repeating-linear-gradient(135deg, var(--text-3) 0 1px, transparent 1px 4px); opacity: .55; }
+.dish.paused .bar i, .dish.queued .bar i { background-color: color-mix(in srgb, var(--gold) 45%, transparent); }
+.dish.error .bar { border-color: var(--danger); }
+.empty-plate { padding: 30px 22px; color: var(--text-2); font-size: var(--s2); }
+.empty-plate p { margin: 0 0 6px; }
+.empty-plate .serif { font-size: var(--s5); color: var(--text); font-style: italic; }
+
+/* ----- Focus ----- */
+.focus { grid-area: focus; min-width: 0; min-height: 0; overflow: auto; padding: 22px 30px 40px; }
+.f-head { display: flex; gap: 20px; align-items: flex-start; }
+.f-title { flex: 1; min-width: 0; }
+.f-kind { margin: 0 0 6px; font-size: var(--s2); color: var(--text-2); }
+.f-kind a { color: inherit; }
+.f-name { margin: 0; font: 400 var(--s6)/1.08 var(--display); letter-spacing: -.01em; overflow-wrap: anywhere; }
+.f-actions { display: flex; gap: 8px; flex-wrap: wrap; justify-content: flex-end; position: relative; }
+.btn { display: inline-flex; align-items: center; gap: 7px; border: 1.25px solid var(--text); background: transparent; border-radius: 8px; padding: 7px 14px; font-size: var(--s2); font-weight: 600; color: var(--text); white-space: nowrap; }
+.btn:hover { background: var(--text); color: var(--page); }
+.btn.gold { background: var(--gold); border-color: var(--gold); color: var(--ink); }
+.btn.gold:hover { background: var(--gold-hi); border-color: var(--gold-hi); }
+.btn.rat { background: var(--rat); border-color: var(--rat); color: #1a0a10; }
+.btn.ghost { border-color: transparent; }
+.btn.danger { color: var(--danger); border-color: var(--danger); }
+.btn.danger:hover { background: var(--danger); color: var(--page); }
+.btn svg { width: 16px; height: 16px; }
+.menu { position: absolute; right: 0; top: calc(100% + 6px); z-index: 20; min-width: 210px; background: var(--surface); border: 1.25px solid var(--text); border-radius: var(--r); padding: 6px; box-shadow: 0 14px 30px rgba(10, 12, 10, .18); }
+.menu button { display: block; width: 100%; text-align: left; border: 0; background: none; padding: 8px 10px; border-radius: 6px; font-size: var(--s2); color: var(--text); }
+.menu button:hover { background: var(--page); }
+.menu button.danger { color: var(--danger); }
+.menu hr { border: 0; border-top: 1px solid var(--rule); margin: 5px 4px; }
+
+.hero { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 8px 36px; align-items: end; margin: 26px 0 0; }
+.hero-eta { line-height: .82; }
+.hero-eta .n { font: 400 var(--s8)/.82 var(--display); letter-spacing: -.03em; font-variant-numeric: lining-nums tabular-nums; }
+.hero-eta .n.word { font-style: italic; font-size: 72px; }
+.hero-eta .u { display: block; margin-top: 12px; font: italic 400 var(--s4)/1 var(--display); color: var(--text-2); }
+.facts { display: grid; grid-template-columns: repeat(auto-fit, minmax(118px, 1fr)); gap: 14px 20px; padding-bottom: 4px; }
+.fact b { display: block; font: 400 var(--s5)/1.05 var(--display); font-variant-numeric: lining-nums tabular-nums; }
+.fact span { font-size: var(--s1); color: var(--text-2); }
+.hero-bar { grid-column: 1 / -1; position: relative; height: 16px; margin-top: 18px; border: 1.5px solid var(--text); border-radius: 4px; }
+.hero-bar i { position: absolute; inset: 0 auto 0 0; background: var(--gold); background-image: var(--hatch); transition: width .5s ease; border-radius: 2px; }
+.hero-bar .fork { position: absolute; top: 50%; width: 34px; height: 34px; transform: translate(-30%, -50%); transition: left .5s ease; color: var(--text); }
+.f-error { margin: 18px 0 0; padding: 12px 14px; border-left: 3px solid var(--danger); background: color-mix(in srgb, var(--danger) 10%, transparent); color: var(--text); font-size: var(--s3); }
+.f-error b { color: var(--danger); }
+.f-note { margin: 12px 0 0; font-size: var(--s2); color: var(--text-2); }
+
+.tabs { display: flex; gap: 22px; margin: 30px 0 18px; border-bottom: 1px solid var(--rule); }
+.tabs button { border: 0; background: none; padding: 0 0 10px; margin-bottom: -1px; font: 400 var(--s4)/1 var(--display); color: var(--text-2); border-bottom: 2px solid transparent; }
+.tabs button[aria-selected=true] { color: var(--text); border-bottom-color: var(--text); }
+.tabs button sup { font: 600 10px var(--sans); margin-left: 3px; color: var(--text-2); }
+
+/* Chunk map on the "maw" stage */
+.stage { position: relative; background: var(--maw); border-radius: var(--r-lg); padding: 18px 18px 14px; color: var(--on-maw); }
+.stage::after { content: ""; position: absolute; inset: 6px; border: .75px solid color-mix(in srgb, var(--gold) 55%, transparent); border-radius: 12px; pointer-events: none; }
+.stage-head { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; margin-bottom: 12px; }
+.stage-head h3 { margin: 0; font: italic 400 var(--s4)/1 var(--display); color: var(--teeth); }
+.stage-head span { font-size: var(--s1); color: var(--on-maw-2); }
+.chunks { display: block; width: 100%; cursor: crosshair; }
+.legend { display: flex; flex-wrap: wrap; gap: 4px 14px; margin-top: 12px; font-size: 11.5px; color: var(--on-maw-2); align-items: center; position: relative; z-index: 1; }
+.legend i { display: inline-block; width: 9px; height: 9px; border-radius: 2px; margin-right: 5px; vertical-align: -1px; }
+.legend button { margin-left: auto; border: 0; background: none; color: var(--teeth); font-size: 11.5px; text-decoration: underline; text-underline-offset: 3px; }
+.tip { position: absolute; z-index: 5; pointer-events: none; background: var(--teeth); color: var(--ink); font-size: var(--s1); padding: 6px 9px; border-radius: 6px; white-space: nowrap; transform: translate(-50%, calc(-100% - 8px)); }
+
+.cols { display: grid; grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr); gap: 30px; margin-top: 26px; }
+.sec h3 { margin: 0 0 10px; font: 400 var(--s4)/1.1 var(--display); display: flex; justify-content: space-between; align-items: baseline; gap: 12px; }
+.sec h3 span { font: var(--s1)/1.3 var(--sans); color: var(--text-2); text-align: right; }
+.sec + .sec { margin-top: 28px; }
+.ledger { list-style: none; margin: 0; padding: 0; }
+.ledger li { display: grid; grid-template-columns: 62px minmax(0, 1fr); gap: 10px; padding: 7px 0; border-top: 1px solid var(--rule); font-size: var(--s2); line-height: 1.4; }
+.ledger li:first-child { border-top: 0; }
+.ledger .k { font: italic 400 var(--s2)/1.4 var(--display); color: var(--text-2); }
+.ledger .k.hot { color: var(--rat); } .ledger .k.gold { color: #9A7413; } .ledger .k.bad { color: var(--danger); } .ledger .k.ok { color: var(--ok); }
+@media (prefers-color-scheme: dark) { .ledger .k.gold { color: var(--gold); } }
+.ledger .t { display: block; font: 11px var(--sans); color: var(--text-3); }
+.ledger li.fresh { animation: fresh 1.4s ease-out; }
+@keyframes fresh { from { background: color-mix(in srgb, var(--gold) 22%, transparent); } to { background: transparent; } }
+.graph { width: 100%; height: 120px; display: block; }
+.minis { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px 16px; margin-top: 14px; }
+.mini b { display: block; font: 400 var(--s5)/1.05 var(--display); font-variant-numeric: lining-nums tabular-nums; }
+.mini span { font-size: var(--s1); color: var(--text-2); }
+.explain { font-size: var(--s2); color: var(--text-2); margin: 8px 0 0; max-width: 68ch; }
+
+table { width: 100%; border-collapse: collapse; font-size: var(--s2); }
+th, td { text-align: left; padding: 6px 12px 6px 0; border-bottom: 1px solid var(--rule); white-space: nowrap; }
+th { font-weight: 500; font-size: var(--s1); color: var(--text-2); }
+td.r, th.r { text-align: right; }
+td.wrap { white-space: normal; color: var(--text-2); min-width: 140px; }
+.tscroll { overflow: auto; max-height: 420px; }
+.tscroll thead th { position: sticky; top: 0; background: var(--page); }
+.dot { display: inline-block; width: 7px; height: 7px; border-radius: 50%; background: var(--rat); margin-right: 7px; vertical-align: 1px; }
+.dot.idle { background: var(--rule); } .dot.web { background: var(--gold); } .dot.bad { background: var(--danger); }
+.mbar { display: inline-block; width: 56px; height: 6px; border: 1px solid var(--text); border-radius: 2px; vertical-align: 1px; position: relative; }
+.mbar b { position: absolute; inset: 0 auto 0 0; background: var(--text); }
+.srcbar { display: flex; height: 12px; border: 1.25px solid var(--text); border-radius: 3px; overflow: hidden; margin: 6px 0 8px; }
+.srcbar b { height: 100%; }
+.srcleg { display: flex; flex-wrap: wrap; gap: 4px 14px; font-size: var(--s1); color: var(--text-2); }
+.srcleg i { display: inline-block; width: 9px; height: 9px; border-radius: 2px; margin-right: 5px; }
+dl.kv { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 5px 16px; margin: 0; font-size: var(--s2); }
+dl.kv dt { color: var(--text-2); }
+dl.kv dd { margin: 0; overflow-wrap: anywhere; }
+.files label { display: grid; grid-template-columns: 18px minmax(0, 1fr) 80px 90px; gap: 10px; align-items: center; padding: 6px 0; border-bottom: 1px solid var(--rule); font-size: var(--s2); }
+.files input { accent-color: var(--ink); }
+.files .p { color: var(--text-2); text-align: right; }
+.files .linkish { border: 0; background: none; color: var(--text); text-decoration: underline; text-underline-offset: 3px; font-size: var(--s1); padding: 0; margin-left: 6px; }
+
+/* Welcome (nothing to focus on) */
+.welcome { max-width: 760px; padding-top: 8px; }
+.welcome h1 { margin: 0; font: italic 400 var(--s8)/.9 var(--display); letter-spacing: -.03em; }
+.welcome .lede { margin: 18px 0 30px; font-size: var(--s4); color: var(--text-2); max-width: 48ch; }
+.menu-card { border-top: 1.5px solid var(--text); }
+.course { display: grid; grid-template-columns: 44px minmax(0, 1fr) auto; gap: 16px; align-items: baseline; padding: 16px 0; border-bottom: 1px solid var(--rule); }
+.course .no { font: italic 400 var(--s5)/1 var(--display); color: var(--gold); }
+@media (prefers-color-scheme: light) { .course .no { color: #9A7413; } }
+.course b { display: block; font: 400 var(--s4)/1.2 var(--display); margin-bottom: 3px; }
+.course p { margin: 0; font-size: var(--s2); color: var(--text-2); }
+.course code { font: 12.5px ui-monospace, "SF Mono", Menlo, Consolas, monospace; color: var(--text-2); white-space: nowrap; }
+
+/* Dialogs */
+dialog { border: 1.5px solid var(--text); border-radius: var(--r-lg); background: var(--surface); color: var(--text); padding: 0; width: min(640px, calc(100vw - 28px)); box-shadow: 0 30px 80px rgba(8, 10, 9, .35); }
+dialog::backdrop { background: rgba(10, 11, 10, .55); }
+.dlg-head { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 18px 22px 12px; }
+.dlg-head h3 { margin: 0; font: 400 var(--s5)/1.1 var(--display); }
+.dlg-body { padding: 4px 22px 18px; max-height: min(70vh, 640px); overflow: auto; }
+.dlg-foot { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 14px 22px; border-top: 1px solid var(--rule); }
+.sheet { margin: 0 0 0 auto; height: 100vh; max-height: 100vh; width: min(520px, 100vw); border-radius: 0; border-width: 0 0 0 1.5px; }
+.sheet .dlg-body { max-height: calc(100vh - 140px); }
+.set-sec { padding: 16px 0; border-top: 1px solid var(--rule); display: grid; grid-template-columns: 1fr 1fr; gap: 12px 14px; }
+.set-sec:first-child { border-top: 0; padding-top: 4px; }
+.set-sec h4 { grid-column: 1 / -1; margin: 0; font: 400 var(--s4)/1.1 var(--display); }
+.set-sec .note { grid-column: 1 / -1; margin: -4px 0 0; font-size: var(--s1); color: var(--text-2); }
+.set-sec .full { grid-column: 1 / -1; }
+.tokenbox { display: flex; gap: 8px; }
+.tokenbox input { flex: 1; }
+.pick-tools { display: flex; flex-wrap: wrap; gap: 8px 10px; align-items: center; padding: 0 22px 10px; }
+.pick-tools input { flex: 1; min-width: 180px; border: 1.25px solid var(--rule); background: var(--page); border-radius: var(--r-sm); padding: 8px 10px; font-size: var(--s2); color: var(--text); }
+.pick-note { padding: 0 22px 8px; margin: 0; font-size: var(--s1); color: var(--text-2); }
+.pick-list { max-height: min(52vh, 520px); overflow: auto; padding: 0 22px 8px; }
+.pick-row { display: grid; grid-template-columns: 18px minmax(0, 1fr) auto auto; gap: 10px; align-items: center; padding: 8px 0; border-bottom: 1px solid var(--rule); font-size: var(--s2); cursor: pointer; }
+.pick-row input { accent-color: var(--ink); width: 16px; height: 16px; }
+.pick-row .nm { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: var(--display); font-size: var(--s3); }
+.pick-row .nm small { display: block; font: 12px var(--sans); color: var(--text-2); overflow: hidden; text-overflow: ellipsis; }
+.pick-row .sz, .pick-row .ct { color: var(--text-2); font-size: var(--s1); white-space: nowrap; }
+.pick-row.off { opacity: .5; cursor: default; }
+.cat-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.cat-chips button { border: 1.25px solid var(--text); background: none; border-radius: 999px; padding: 2px 10px; font-size: var(--s1); color: var(--text); }
+.cat-chips button[aria-pressed=true] { background: var(--text); color: var(--page); }
+
+.toast { position: fixed; left: 50%; bottom: 22px; z-index: 50; transform: translateX(-50%) translateY(16px); opacity: 0; transition: .2s; pointer-events: none;
+  background: var(--maw); color: var(--teeth); border: 1px solid var(--gold); padding: 10px 16px; border-radius: 999px; font-size: var(--s2); max-width: calc(100vw - 32px); }
+.toast.show { opacity: 1; transform: translateX(-50%); }
+.veil { position: fixed; inset: 0; z-index: 40; display: none; place-items: center; background: rgba(10, 11, 10, .7); color: var(--teeth); font: italic 400 var(--s7)/1 var(--display); }
+.veil.on { display: grid; }
+.back { display: none; }
+
+/* ===== Responsive ===== */
+@media (max-width: 1240px) {
+  .app { grid-template-columns: minmax(300px, 380px) minmax(0, 1fr); grid-template-rows: auto auto minmax(0, 1fr); grid-template-areas: "top top" "feed feed" "plate focus"; }
+  .poster { display: none; }
+  .topbar { display: flex; }
+}
+@media (max-width: 860px) {
+  .app { grid-template-columns: minmax(0, 1fr); grid-template-areas: "top" "feed" "plate"; height: auto; min-height: 100vh; }
+  .topbar .wm { display: none; }
+  .h-desk { display: none; }
+  #parsed { flex-basis: 100%; }
+  .plate { border-right: 0; }
+  .focus { position: fixed; inset: 0; z-index: 30; background: var(--page); padding: 16px 18px 40px; transform: translateX(100%); transition: transform .25s ease; }
+  .app.focused .focus { transform: none; }
+  .back { display: inline-flex; margin-bottom: 14px; }
+  .feed { padding: 14px 16px 12px; }
+  .hero { grid-template-columns: 1fr; }
+  .hero-eta .n { font-size: 68px; }
+  .cols { grid-template-columns: 1fr; }
+  .f-head { flex-direction: column; }
+  .f-actions { justify-content: flex-start; }
+  .set-sec { grid-template-columns: 1fr; }
+  .welcome h1 { font-size: 64px; }
+}
+@media (prefers-reduced-motion: reduce) { * { transition: none !important; animation: none !important; } }
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <defs>
+    <symbol id="i-fork" viewBox="0 0 32 32"><path d="M9.5 3v7.5a3.5 3.5 0 0 0 7 0V3M13 3v8M13 14v15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><path d="M22 3c-2.8 1.5-4 5-4 8.5 0 2 1.2 3 3 3.2V29" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></symbol>
+    <symbol id="i-web" viewBox="0 0 32 32"><g fill="none" stroke="currentColor" stroke-width="1.5"><circle cx="16" cy="16" r="12"/><ellipse cx="16" cy="16" rx="5.5" ry="12"/><path d="M4.5 12h23M4.5 20h23"/></g></symbol>
+    <symbol id="i-magnet" viewBox="0 0 32 32"><path d="M7 5h6v10a3 3 0 0 0 6 0V5h6v10a9 9 0 0 1-18 0z" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/><path d="M7 10h6M19 10h6" stroke="currentColor" stroke-width="1.6"/></symbol>
+    <symbol id="i-zip" viewBox="0 0 32 32"><g fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"><path d="M5 9l11-5 11 5v14l-11 5-11-5z"/><path d="M5 9l11 5 11-5M16 14v14"/><path d="M10.5 6.5l11 5" stroke-dasharray="2 2"/></g></symbol>
+    <symbol id="i-play" viewBox="0 0 32 32"><path d="M10 7l15 9-15 9z" fill="currentColor"/></symbol>
+    <symbol id="i-pause" viewBox="0 0 32 32"><path d="M10 7h4v18h-4zM18 7h4v18h-4z" fill="currentColor"/></symbol>
+    <symbol id="i-more" viewBox="0 0 32 32"><circle cx="8" cy="16" r="2.2" fill="currentColor"/><circle cx="16" cy="16" r="2.2" fill="currentColor"/><circle cx="24" cy="16" r="2.2" fill="currentColor"/></symbol>
+    <pattern id="hatchPat" width="5" height="5" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><line x1="0" y1="0" x2="0" y2="5" stroke="currentColor" stroke-width="1.3"/></pattern>
+  </defs>
+</svg>
+<div class="veil" id="veil">Drop it in.</div>
+<input type="file" id="fileIn" accept=".torrent,.meta4,.metalink,application/x-bittorrent,application/metalink4+xml" multiple hidden>
+
+<div class="app" id="app">
+  <aside class="poster" aria-label="Glutton">
+    <div class="frame">
+      <div class="art">
+        <img src="/assets/mascot.jpg" alt="Glutton the mascot: an engraved man with his mouth stretched open, a pink rat on a gold fork inside">
+        <div class="mouth" id="mouth" aria-live="polite"></div>
+      </div>
+    </div>
+    <div class="brand"><span class="wm">Glutton</span><em>eats the internet, one bite at a time</em></div>
+    <section class="appetite" aria-labelledby="apTitle">
+      <div class="ap-row"><h2 id="apTitle">Appetite</h2></div>
+      <div class="ap-seg" role="group" aria-label="How hard Glutton pushes">
+        <button data-g="polite" aria-pressed="false">Nibble</button><button data-g="fast" aria-pressed="false">Feast</button><button data-g="greedy" aria-pressed="true">Gorge</button>
+      </div>
+      <p class="ap-desc" id="apDesc"></p>
+    </section>
+    <section class="meter" aria-label="Total speed">
+      <div class="big num" id="totalSpeed">0<small>MB/s</small></div>
+      <div class="sub num" id="totalSub">Nothing on the plate</div>
+      <canvas id="spark" aria-hidden="true"></canvas>
+    </section>
+    <div class="poster-foot">
+      <span class="keys"><kbd>/</kbd>paste <kbd>j</kbd><kbd>k</kbd>move <kbd>space</kbd>pause</span>
+      <button class="btn ghost" id="openSettings">Settings</button>
+    </div>
+  </aside>
+
+  <header class="topbar" style="grid-area: top">
+    <img src="/assets/icon.png" alt=""><span class="wm">Glutton</span>
+    <span class="tb-status num" id="tbStatus"></span>
+    <button class="btn" id="tbAppetite" title="Appetite">Gorge</button>
+    <button class="btn ghost" id="openSettings2">Settings</button>
+  </header>
+
+  <section class="feed" aria-label="Add downloads">
+    <div class="feed-row">
+      <div class="feed-box">
+        <textarea id="input" rows="1" placeholder="Feed me a link, a magnet, a web page or a zip…" aria-label="Links to download" spellcheck="false"></textarea>
+        <button class="btn-go" id="addBtn"><svg><use href="#i-fork"/></svg>Download</button>
+      </div>
+    </div>
+    <div class="hint">
+      <span id="parsed"><span class="h-desk">Press <kbd class="k">Enter</kbd> to start. Patterns like <kbd class="k">img[001-120].jpg</kbd> expand.</span><span class="h-mob">Paste anything, then Download.</span></span>
+      <button class="chip hot" id="lookZip" hidden>Look inside this zip</button>
+      <button class="chip hot" id="findFiles" hidden>Find files on this page</button>
+      <button class="chip quiet" id="openFile" title=".torrent, .meta4 or .metalink">Open a file</button>
+      <button class="chip quiet" id="toggleOpts" aria-expanded="false" aria-controls="opts">Options</button>
+    </div>
+    <div class="opts" id="opts">
+      <div class="field"><label for="oDir">Save to</label><input type="text" id="oDir" placeholder="Default folder"></div>
+      <div class="field"><label for="oName">File name</label><input type="text" id="oName" placeholder="The server’s name"></div>
+      <div class="field"><label for="oConns">Max connections</label><input type="number" id="oConns" min="1" max="256" placeholder="From appetite"></div>
+      <div class="field"><label for="oLimit">Speed limit</label><input type="text" id="oLimit" placeholder="None (e.g. 5M)"></div>
+      <div class="field wide"><label for="oMirrors">Mirrors — other links to the same file, one per line</label><textarea id="oMirrors" rows="2" spellcheck="false"></textarea></div>
+      <div class="field"><label for="oSum">Checksum to verify</label><input type="text" id="oSum" placeholder="sha256:…" spellcheck="false"></div>
+      <label class="check" style="align-self:end;padding-bottom:6px"><input type="checkbox" id="oSeq"> Download in order, to play while it downloads</label>
+    </div>
+  </section>
+
+  <section class="plate" aria-labelledby="plateTitle">
+    <div class="plate-head">
+      <h2 id="plateTitle">Downloads</h2><span class="count num" id="count"></span>
+      <div class="filters" role="group" aria-label="Show">
+        <button data-f="all" aria-pressed="true">All</button><button data-f="active" aria-pressed="false">Active</button><button data-f="done" aria-pressed="false">Done</button>
+      </div>
+    </div>
+    <div class="list" id="list" role="list"></div>
+  </section>
+
+  <main class="focus" id="focus" aria-live="off"></main>
+</div>
+
+<dialog id="settings" class="sheet" aria-labelledby="setTitle">
+  <form method="dialog" id="setForm">
+    <div class="dlg-head"><h3 id="setTitle">Settings</h3><button class="btn ghost" value="cancel">Close</button></div>
+    <div class="dlg-body">
+      <div class="set-sec">
+        <h4>Where it goes</h4>
+        <div class="field full"><label for="sDir">Download folder</label><input type="text" id="sDir"></div>
+        <div class="field"><label for="sActive">Downloads at once</label><input type="number" id="sActive" min="1" max="20"></div>
+        <div class="field"><label for="sLimit">Total speed limit</label><input type="text" id="sLimit" placeholder="None (e.g. 20M)"></div>
+      </div>
+      <div class="set-sec">
+        <h4>Appetite</h4>
+        <div class="field"><label for="sGreed">Mode</label><select id="sGreed"><option value="polite">Nibble — gentle</option><option value="fast">Feast — balanced</option><option value="greedy">Gorge — everything on offer</option></select></div>
+        <div class="field"><label for="sMax">Max connections per file</label><input type="number" id="sMax" min="0" max="256" placeholder="From appetite"></div>
+        <div class="field"><label for="sInit">Starting connections</label><input type="number" id="sInit" min="0" max="256" placeholder="From appetite"></div>
+        <label class="check" style="align-self:end"><input type="checkbox" id="sLearn"> Remember what works best for each site</label>
+        <p class="note">Leave connections empty to follow the appetite: Nibble 8, Feast 32, Gorge 128. Glutton adds connections while speed keeps rising and backs off when servers say no.</p>
+      </div>
+      <div class="set-sec">
+        <h4>Smarts</h4>
+        <label class="check full"><input type="checkbox" id="sHunt"> Hunt for mirrors, published checksums and faster server addresses</label>
+        <label class="check full"><input type="checkbox" id="sDedup"> Reuse identical files I already have instead of downloading again</label>
+        <label class="check full"><input type="checkbox" id="sExtract"> Unpack .zip and .tar archives when they finish</label>
+      </div>
+      <div class="set-sec">
+        <h4>Torrents</h4>
+        <div class="field"><label for="sUp">Upload limit</label><input type="text" id="sUp" placeholder="None (e.g. 500K)"></div>
+        <div class="field"><label for="sRatio">Keep sharing until ratio</label><input type="number" id="sRatio" min="0" step="0.1" placeholder="0 — stop when done"></div>
+        <div class="field"><label for="sEnc">Encryption</label><select id="sEnc"><option value="prefer">Prefer — reach every peer</option><option value="require">Require</option><option value="off">Off</option></select></div>
+        <label class="check" style="align-self:end"><input type="checkbox" id="sUPnP"> Open my router port (UPnP)</label>
+        <p class="note" id="btInfo"></p>
+        <div class="full"><button type="button" class="btn" id="magnetHandler">Open magnet links with Glutton</button></div>
+      </div>
+      <div class="set-sec">
+        <h4>Browser &amp; identity</h4>
+        <div class="field full"><label for="sToken">Browser extension key</label><div class="tokenbox"><input type="text" id="sToken" readonly><button type="button" class="btn" id="copyToken">Copy</button></div></div>
+        <div class="field full"><label for="sUA">Browser identity (User-Agent)</label><input type="text" id="sUA" spellcheck="false"></div>
+      </div>
+    </div>
+    <div class="dlg-foot"><button type="button" class="btn ghost" id="forget">Forget learned sites</button><button class="btn gold" value="save">Save</button></div>
+  </form>
+</dialog>
+
+<dialog id="picker" aria-labelledby="pickTitle" style="width:min(780px, calc(100vw - 28px))">
+  <div class="dlg-head"><h3 id="pickTitle"></h3><button class="btn ghost" id="pickClose">Close</button></div>
+  <p class="pick-note" id="pickNote"></p>
+  <div class="pick-tools"><input type="search" id="pickFilter" placeholder="Filter by name" aria-label="Filter"><div class="cat-chips" id="pickCats"></div></div>
+  <div class="pick-list" id="pickList"></div>
+  <div class="dlg-foot"><span id="pickSummary" class="num" style="font-size:var(--s2);color:var(--text-2)"></span><span style="display:flex;gap:8px"><button class="btn ghost" id="pickAll">Select all</button><button class="btn gold" id="pickGo">Download selected</button></span></div>
+</dialog>
+<div class="toast" id="toast" role="status"></div>
+
+<script>
+"use strict";
+/* ===== basics ===== */
+let TOKEN = "__GLUTTON_TOKEN__";
+if (TOKEN.startsWith("__")) TOKEN = "";
+if (!TOKEN) { try { TOKEN = localStorage.getItem("gluttonToken") || ""; } catch (e) {} }
+if (!TOKEN) { TOKEN = prompt("Enter your Glutton key (run “glutton token” on the computer running Glutton):") || ""; try { localStorage.setItem("gluttonToken", TOKEN); } catch (e) {} }
+const REDUCED = matchMedia("(prefers-reduced-motion: reduce)").matches;
+const $ = (id) => document.getElementById(id);
+const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
+const svgUse = (id, cls) => { const s = document.createElementNS("http://www.w3.org/2000/svg", "svg"); if (cls) s.setAttribute("class", cls); s.setAttribute("aria-hidden", "true"); const u = document.createElementNS("http://www.w3.org/2000/svg", "use"); u.setAttribute("href", "#" + id); s.append(u); return s; };
+const api = async (method, path, body) => {
+  const r = await fetch(path, { method, headers: { "X-Glutton-Token": TOKEN, "Content-Type": "application/json" }, body: body ? JSON.stringify(body) : undefined });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(j.error || (j.errors && j.errors.join("; ")) || r.statusText);
+  return j;
+};
+let cssCache = {};
+const css = (n) => cssCache[n] || (cssCache[n] = getComputedStyle(document.documentElement).getPropertyValue(n).trim());
+matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => (cssCache = {}));
+function bytes(n) {
+  if (n < 0 || n == null) return "?";
+  const u = ["B", "KB", "MB", "GB", "TB"]; let i = 0;
+  while (n >= 1024 && i < u.length - 1) { n /= 1024; i++; }
+  return (i === 0 ? n.toFixed(0) : n >= 100 ? n.toFixed(0) : n.toFixed(1)) + " " + u[i];
+}
+function speedParts(bps) { const mb = bps / 1048576; return mb >= 1 ? [mb >= 100 ? mb.toFixed(0) : mb.toFixed(1), "MB/s"] : [(bps / 1024).toFixed(0), "KB/s"]; }
+const spd = (b) => speedParts(b).join(" ");
+/* time left, written the way people say it */
+function eta(s) {
+  if (!isFinite(s) || s <= 0) return null;
+  s = Math.round(s);
+  if (s < 60) return { n: `${s}`, u: s === 1 ? "second left" : "seconds left" };
+  if (s < 3600) { const m = Math.floor(s / 60), x = s % 60; return { n: `${m}:${String(x).padStart(2, "0")}`, u: "minutes left" }; }
+  const h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60);
+  return { n: `${h}h ${String(m).padStart(2, "0")}`, u: "left" };
+}
+function dur(s) { if (!isFinite(s) || s <= 0) return "0s"; s = Math.round(s); const h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60), x = s % 60; return h ? `${h}h ${m}m` : m ? `${m}m ${x}s` : `${x}s`; }
+function ago(t) { const s = Math.max(0, (Date.now() - (typeof t === "number" ? t : Date.parse(t))) / 1000); return s < 10 ? "just now" : s < 60 ? `${Math.floor(s)}s ago` : s < 3600 ? `${Math.floor(s / 60)} min ago` : s < 86400 ? `${Math.floor(s / 3600)} h ago` : `${Math.floor(s / 86400)} d ago`; }
+const b64 = (s) => { if (!s) return new Uint8Array(0); const bin = atob(s); const a = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) a[i] = bin.charCodeAt(i); return a; };
+let toastT;
+function toast(msg) { const t = $("toast"); t.textContent = msg; t.classList.add("show"); clearTimeout(toastT); toastT = setTimeout(() => t.classList.remove("show"), 3400); }
+const isActive = (d) => ["downloading", "probing", "queued", "verifying"].includes(d.status);
+
+/* ===== appetite ===== */
+const APPETITE = {
+  polite: ["Nibble", "Up to 8 connections and 80 peers. Gentle on servers and swarms."],
+  fast: ["Feast", "Up to 32 connections and 200 peers. Fast without being rude."],
+  greedy: ["Gorge", "Up to 128 connections spread over every server address, 500 peers, and the last pieces raced on several peers."],
+};
+function setAppetiteUI(g) {
+  document.querySelectorAll(".ap-seg button").forEach((b) => b.setAttribute("aria-pressed", b.dataset.g === g));
+  $("apDesc").textContent = (APPETITE[g] || APPETITE.greedy)[1];
+  $("tbAppetite").textContent = (APPETITE[g] || APPETITE.greedy)[0];
+}
+async function setAppetite(g) {
+  try { await api("PUT", "/api/settings", { greed: g }); setAppetiteUI(g); toast(`${APPETITE[g][0]}: new connections follow it right away`); } catch (e) { toast(e.message); }
+}
+document.querySelectorAll(".ap-seg button").forEach((b) => b.addEventListener("click", () => setAppetite(b.dataset.g)));
+$("tbAppetite").addEventListener("click", () => { const order = ["polite", "fast", "greedy"]; const cur = lastStats.greed || "greedy"; setAppetite(order[(order.indexOf(cur) + 1) % 3]); });
+
+/* ===== feeding (add box) ===== */
+const input = $("input");
+function autosize() { input.style.height = "auto"; input.style.height = Math.min(input.scrollHeight, 150) + "px"; }
+let parseT;
+input.addEventListener("input", () => { autosize(); clearTimeout(parseT); parseT = setTimeout(preview, 160); });
+const HINT = $("parsed").innerHTML;
+const narrow = matchMedia("(max-width: 860px)");
+const setPh = () => (input.placeholder = narrow.matches ? "Feed me a link…" : "Feed me a link, a magnet, a web page or a zip…");
+narrow.addEventListener("change", setPh); setPh();
+async function preview() {
+  const text = input.value.trim(), p = $("parsed");
+  p.className = ""; $("lookZip").hidden = $("findFiles").hidden = true;
+  if (!text) { p.innerHTML = HINT; return; }
+  try {
+    const r = await api("POST", "/api/parse", { text });
+    p.className = "ok";
+    if (r.kind === "curl") {
+      if (r.error) { p.className = "bad"; p.textContent = "Couldn’t read this cURL command: " + r.error; return; }
+      const cookie = r.headers.some((h) => h.toLowerCase() === "cookie");
+      p.textContent = `A copied browser request — ${r.headers.length} headers` + (cookie ? ", your login cookies included" : "");
+      return;
+    }
+    if (!r.links.length) { p.className = "bad"; p.textContent = "No web or magnet links in that text"; return; }
+    const mags = r.links.filter((l) => l.startsWith("magnet:")).length, webs = r.links.length - mags;
+    const bits = []; if (webs) bits.push(`${webs} link${webs > 1 ? "s" : ""}`); if (mags) bits.push(`${mags} magnet${mags > 1 ? "s" : ""}`);
+    p.textContent = bits.join(" and ") + (r.links.length > 1 ? (/[\[{]/.test(text) ? " — expanded from your pattern" : " — each its own download") : " ready");
+    if (r.links.length === 1 && !mags) {
+      let path = ""; try { path = new URL(r.links[0]).pathname.toLowerCase(); } catch (e) {}
+      if (/\.zip$/.test(path)) { $("lookZip").hidden = false; p.textContent = "A zip — download all of it, or look inside and take just what you want"; }
+      else if (/\/$/.test(path) || !/\.[a-z0-9]{1,5}$/.test(path) || /\.(html?|php|aspx?|jsp)$/.test(path)) { $("findFiles").hidden = false; p.textContent = "Looks like a web page — find the files on it, or download the page itself"; }
+    }
+  } catch (e) {}
+}
+input.addEventListener("keydown", (e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); add(); } if (e.key === "Escape") input.blur(); });
+$("addBtn").addEventListener("click", () => add());
+$("toggleOpts").addEventListener("click", () => { const o = $("opts").classList.toggle("open"); $("toggleOpts").setAttribute("aria-expanded", o); $("toggleOpts").textContent = o ? "Hide options" : "Options"; });
+function optsBody() {
+  const b = { urls: $("oMirrors").value.split(/\s+/).filter(Boolean) };
+  if ($("oDir").value.trim()) b.dir = $("oDir").value.trim();
+  if ($("oName").value.trim()) b.filename = $("oName").value.trim();
+  if (+$("oConns").value > 0) b.maxConns = +$("oConns").value;
+  if ($("oLimit").value.trim()) b.limit = $("oLimit").value.trim();
+  if ($("oSum").value.trim()) b.checksum = $("oSum").value.trim();
+  if ($("oSeq").checked) b.sequential = true;
+  return b;
+}
+function clearInput() { input.value = ""; autosize(); preview(); ["oName", "oMirrors", "oSum"].forEach((id) => ($(id).value = "")); }
+async function add(textOverride) {
+  const text = (typeof textOverride === "string" ? textOverride : input.value).trim();
+  if (!text) { input.focus(); return; }
+  try {
+    const r = await api("POST", "/api/downloads", { ...optsBody(), text });
+    if (typeof textOverride !== "string") clearInput();
+    toast(r.ids.length === 1 ? "On the plate" : `${r.ids.length} downloads on the plate`);
+    if (r.errors && r.errors.length) toast(r.errors[0]);
+    if (r.ids.length) select(r.ids[0]);
+    askNotify();
+  } catch (e) { toast(e.message); }
+}
+async function addFiles(files) {
+  for (const f of files) {
+    const meta = /\.(meta4|metalink)$/i.test(f.name);
+    if (!meta && !/\.torrent$/i.test(f.name) && f.type !== "application/x-bittorrent") { toast(`${f.name}: Glutton opens .torrent and .meta4 files`); continue; }
+    const buf = new Uint8Array(await f.arrayBuffer());
+    let bin = ""; for (let i = 0; i < buf.length; i += 0x8000) bin += String.fromCharCode.apply(null, buf.subarray(i, i + 0x8000));
+    try { const r = await api("POST", "/api/downloads", { ...optsBody(), [meta ? "metalink" : "torrent"]: btoa(bin) }); toast(`Added ${f.name}`); if (r.ids[0]) select(r.ids[0]); }
+    catch (e) { toast(`${f.name}: ${e.message}`); }
+  }
+}
+$("openFile").addEventListener("click", () => $("fileIn").click());
+$("fileIn").addEventListener("change", (e) => { addFiles([...e.target.files]); e.target.value = ""; });
+document.addEventListener("paste", (e) => {
+  if (document.activeElement && /^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement.tagName)) return;
+  const t = e.clipboardData.getData("text"); if (t) { e.preventDefault(); input.value = t; autosize(); preview(); input.focus(); }
+});
+let dragDepth = 0;
+addEventListener("dragenter", (e) => { e.preventDefault(); dragDepth++; $("veil").classList.add("on"); });
+addEventListener("dragleave", () => { if (--dragDepth <= 0) { dragDepth = 0; $("veil").classList.remove("on"); } });
+addEventListener("dragover", (e) => e.preventDefault());
+addEventListener("drop", (e) => {
+  e.preventDefault(); dragDepth = 0; $("veil").classList.remove("on");
+  if (e.dataTransfer.files && e.dataTransfer.files.length) { addFiles([...e.dataTransfer.files]); return; }
+  const t = e.dataTransfer.getData("text/uri-list") || e.dataTransfer.getData("text/plain");
+  if (t) add(t.split(/\r?\n/).filter((l) => l && !l.startsWith("#")).join("\n"));
+});
+{ const q = new URLSearchParams(location.search).get("magnet"); if (q) { input.value = q; autosize(); preview(); history.replaceState(null, "", "/"); setTimeout(() => toast("Magnet link ready — press Download"), 300); } }
+
+/* ===== picker: files on a page / inside a zip ===== */
+const picker = { items: [], sel: new Set(), go: null };
+function openPicker(title, note, items, go) {
+  Object.assign(picker, { items, sel: new Set(), go });
+  $("pickTitle").textContent = title; $("pickNote").textContent = note; $("pickFilter").value = "";
+  const box = $("pickCats"); box.replaceChildren();
+  for (const c of [...new Set(items.map((i) => i.cat).filter(Boolean))]) {
+    const n = items.filter((i) => i.cat === c).length, b = el("button", "", `${c} ${n}`);
+    b.setAttribute("aria-pressed", "false");
+    b.onclick = () => { const on = b.getAttribute("aria-pressed") !== "true"; b.setAttribute("aria-pressed", on); items.forEach((it, k) => { if (it.cat === c && it.ok !== false) on ? picker.sel.add(k) : picker.sel.delete(k); }); drawPicker(); };
+    box.append(b);
+  }
+  if (items.length === 1) picker.sel.add(0);
+  drawPicker(); $("picker").showModal(); $("pickFilter").focus();
+}
+function drawPicker() {
+  const q = $("pickFilter").value.trim().toLowerCase(), list = $("pickList"); list.replaceChildren(); let shown = 0;
+  picker.items.forEach((it, k) => {
+    if (q && !(it.name + " " + (it.sub || "")).toLowerCase().includes(q)) return;
+    if (++shown > 1500) return;
+    const row = el("label", "pick-row" + (it.ok === false ? " off" : "")), cb = el("input");
+    cb.type = "checkbox"; cb.checked = picker.sel.has(k); cb.disabled = it.ok === false;
+    cb.onchange = () => { cb.checked ? picker.sel.add(k) : picker.sel.delete(k); pickSummary(); };
+    const nm = el("span", "nm", it.name); if (it.sub) nm.append(el("small", "", it.sub));
+    row.append(cb, nm, el("span", "ct", it.ok === false ? "can’t unpack" : it.cat || ""), el("span", "sz num", it.size > 0 ? bytes(it.size) : ""));
+    list.append(row);
+  });
+  if (!shown) list.append(el("p", "explain", "Nothing matches."));
+  pickSummary();
+}
+function pickSummary() { let n = 0, size = 0; for (const k of picker.sel) { n++; size += Math.max(0, picker.items[k].size || 0); } $("pickSummary").textContent = n ? `${n} selected${size ? ` · ${bytes(size)}` : ""}` : "Nothing selected"; $("pickGo").disabled = !n; }
+$("pickFilter").addEventListener("input", drawPicker);
+$("pickClose").addEventListener("click", () => $("picker").close());
+$("pickAll").addEventListener("click", () => { const q = $("pickFilter").value.trim().toLowerCase(); picker.items.forEach((it, k) => { if (it.ok !== false && (!q || it.name.toLowerCase().includes(q))) picker.sel.add(k); }); drawPicker(); });
+$("pickGo").addEventListener("click", async () => { try { await picker.go([...picker.sel].map((k) => picker.items[k])); $("picker").close(); } catch (e) { toast(e.message); } });
+$("findFiles").addEventListener("click", async () => {
+  const url = input.value.trim(); toast("Reading the page…");
+  try {
+    const r = await api("POST", "/api/grab", { url });
+    if (!r.links || !r.links.length) { toast("No downloadable files linked from that page"); return; }
+    openPicker(r.title || "Files on this page", `${r.links.length} files linked from ${new URL(url).host}. Tick some, or a whole type at once.`,
+      r.links.map((l) => ({ name: l.name, sub: l.text && l.text !== l.name ? l.text : l.url, cat: l.category, size: l.size, url: l.url })),
+      async (chosen) => { const res = await api("POST", "/api/downloads", { ...optsBody(), text: chosen.map((c) => c.url).join("\n") }); toast(`${res.ids.length} downloads on the plate`); clearInput(); if (res.ids[0]) select(res.ids[0]); });
+  } catch (e) { toast(e.message); }
+});
+$("lookZip").addEventListener("click", async () => {
+  const url = input.value.trim(); toast("Reading the zip’s table of contents…");
+  try {
+    const z = await api("GET", "/api/zip?url=" + encodeURIComponent(url));
+    const items = z.entries.filter((e) => !e.dir).map((e) => ({ name: e.name.split("/").pop(), sub: e.name, size: e.size, cat: (e.name.includes(".") ? e.name.split(".").pop() : "file").toUpperCase().slice(0, 5), ok: e.ok, path: e.name }));
+    openPicker(z.name, `${items.length} files inside a ${bytes(z.size)} archive, read with ${z.requests} tiny requests (${bytes(z.fetched)}). Only what you tick gets downloaded.`, items,
+      async (chosen) => { const res = await api("POST", "/api/downloads", { ...optsBody(), urls: [url], zipEntries: chosen.map((c) => c.path) }); toast("Pulling them out of the zip"); clearInput(); if (res.ids[0]) select(res.ids[0]); });
+  } catch (e) { toast(e.message); }
+});
+
+/* ===== state ===== */
+let latest = [], lastStats = {}, detail = null, selected = null, filter = "all", es, tab = "overview", userPicked = false;
+const rows = new Map();
+function select(id, byUser = true) {
+  if (byUser) userPicked = true;
+  if (selected !== id) { selected = id; tab = "overview"; room = null; connect(); }
+  $("app").classList.toggle("focused", !!id && byUser);
+  renderList(); renderFocus();
+}
+
+/* ===== the mouth ===== */
+function renderMouth(st) {
+  const m = $("mouth"), act = latest.filter((d) => d.status === "downloading"), tb = $("tbStatus");
+  m.replaceChildren();
+  if (!act.length) {
+    const q = latest.filter((d) => d.status === "queued" || d.status === "probing").length;
+    m.append(el("p", "m-kicker", q ? "chewing on it" : latest.length ? "all eaten" : "an empty stomach"), el("p", "m-big word", q ? "Wait…" : "Feed me."));
+    if (!latest.length) m.append(el("p", "m-sub", "paste a link above"));
+    tb.replaceChildren(document.createTextNode(q ? "Getting started…" : "Feed me a link."));
+    return;
+  }
+  const rem = act.reduce((a, d) => a + Math.max(0, (d.size > 0 ? d.size - d.done : 0)), 0), spdAll = act.reduce((a, d) => a + d.speed, 0);
+  const unknown = act.some((d) => d.size <= 0);
+  const e = !unknown && spdAll > 1 ? eta(rem / spdAll) : null;
+  if (act.length === 1) m.append(el("p", "m-kicker", "now devouring"), el("p", "m-name", act[0].filename));
+  else m.append(el("p", "m-kicker", `devouring ${act.length} at once`));
+  m.append(el("p", "m-big num", e ? e.n : "…"));
+  m.append(el("p", "m-sub num", e ? `${e.u} · ${spd(spdAll)}` : `${spd(spdAll)} · working out the size`));
+  tb.replaceChildren(); const b = el("b", "num", e ? e.n : spd(spdAll)); tb.append(b, document.createTextNode(e ? `${e.u} · ${act.length} downloading · ${spd(spdAll)}` : `${act.length} downloading`));
+}
+
+/* ===== the plate (list) ===== */
+function statusLine(d) {
+  const t = d.torrent, pct = d.size > 0 ? Math.floor((d.done / d.size) * 100) : 0, out = [];
+  switch (d.status) {
+    case "probing": return [["Opening the line"]];
+    case "queued": return [["Waiting its turn"], d.done > 0 ? [`${pct}% already`] : null].filter(Boolean);
+    case "paused": return [["Paused"], d.size > 0 ? [`${pct}% of ${bytes(d.size)}`] : null].filter(Boolean);
+    case "verifying": return [["Checking the file"]];
+    case "error": return [[d.error ? firstSentence(d.error) : "Stopped", "bad"]];
+    case "seeding": return [["Sharing back", "good"], [`↑ ${spd(d.upSpeed)}`], [`${bytes(d.uploaded)} given`]];
+    case "completed": {
+      const o = [[bytes(d.size)]];
+      if (d.elapsed > 0) o.push([`at ${spd(d.size / d.elapsed)}`]);
+      if (d.verify === "ok") o.push(["verified", "good"]);
+      if (d.finished) o.push([ago(d.finished)]);
+      return o;
+    }
+  }
+  if (d.kind === "torrent" && t && d.size <= 0) return [[t.phase === "fetching metadata" ? `Getting details ${Math.round(t.metaPct * 100)}%` : "Finding peers"], [`${t.peers} peers`]];
+  if (t && t.phase === "checking") return [["Checking what’s on disk"]];
+  out.push([d.size > 0 ? `${pct}%` : bytes(d.done)], [spd(d.speed)]);
+  if (d.kind === "torrent" && t) out.push([`${t.peers} peers`]); else if (d.kind === "http") out.push([`${d.conns} conn`]);
+  if (d.sequential && d.playable > 0 && d.size > 0) out.push([`${bytes(d.playable)} playable`, "good"]);
+  return out;
+}
+function firstSentence(s) { s = s.charAt(0).toUpperCase() + s.slice(1); const i = s.search(/ — |\. /); return i > 0 ? s.slice(0, i) : s; }
+function etaBox(d) {
+  if (d.status === "completed") return ["done", "Done", d.kind === "zip" ? "pulled out" : "ready"];
+  if (d.status === "seeding") return ["done", "Done", "sharing"];
+  if (d.status === "error") return ["bad", "Failed", "see why"];
+  if (d.status === "paused") return ["quiet", "Paused", ""];
+  if (d.status === "queued") return ["quiet", "Next", "in line"];
+  if (d.status === "probing") return ["quiet", "…", "starting"];
+  const e = eta(d.eta);
+  return e ? ["", e.n, e.u.startsWith("second") ? "sec left" : "left"] : ["quiet", "…", d.size > 0 ? "measuring" : "streaming"];
+}
+const glyphFor = (d) => d.kind === "torrent" ? "i-magnet" : d.kind === "zip" ? "i-zip" : "i-web";
+// What's happening goes on top: running (in queue order), then failures, then finished (newest first).
+function ordered() {
+  const rank = (d) => (isActive(d) || d.status === "paused" ? 0 : d.status === "error" ? 1 : d.status === "seeding" ? 2 : 3);
+  return latest.map((d, i) => [d, i]).sort((a, b) => rank(a[0]) - rank(b[0]) || (rank(a[0]) >= 2 ? Date.parse(b[0].finished || 0) - Date.parse(a[0].finished || 0) : a[1] - b[1])).map((x) => x[0]);
+}
+function renderList() {
+  const list = $("list"), shown = ordered().filter((d) => filter === "all" || (filter === "done" ? d.status === "completed" || d.status === "seeding" : d.status !== "completed" && d.status !== "seeding"));
+  const act = latest.filter(isActive).length;
+  $("count").textContent = latest.length ? (act ? `${act} of ${latest.length} going` : `${latest.length}`) : "";
+  const seen = new Set();
+  shown.forEach((d, i) => {
+    seen.add(d.id);
+    let r = rows.get(d.id);
+    if (!r) {
+      const b = el("button", "dish"); b.setAttribute("role", "listitem");
+      b.append(svgUse(glyphFor(d), "glyph"), el("span", "d-name"), el("span", "d-eta"), el("span", "d-meta num"));
+      const bar = el("span", "bar"); bar.append(el("i")); bar.append(svgUse("i-fork", "fork")); b.append(bar);
+      b.addEventListener("click", () => select(d.id));
+      r = { el: b }; rows.set(d.id, r);
+    }
+    const b = r.el;
+    if (list.children[i] !== b) list.insertBefore(b, list.children[i] || null);
+    b.className = "dish " + d.status;
+    b.setAttribute("aria-current", d.id === selected);
+    const nm = b.querySelector(".d-name"); if (nm.textContent !== d.filename) { nm.textContent = d.filename; b.title = d.filename; }
+    const [cls, big, small] = etaBox(d), eb = b.querySelector(".d-eta");
+    eb.className = "d-eta " + cls; eb.replaceChildren(el("b", "", big), el("small", "", small));
+    const meta = b.querySelector(".d-meta"); meta.replaceChildren(); for (const [t, c] of statusLine(d)) meta.append(el("span", c || "", t));
+    const frac = d.status === "completed" || d.status === "seeding" ? 1 : d.size > 0 ? d.done / d.size : 0;
+    b.querySelector(".bar i").style.width = `${(frac * 100).toFixed(2)}%`;
+    const fork = b.querySelector(".fork"); fork.style.left = `${(frac * 100).toFixed(2)}%`; fork.style.display = d.status === "downloading" ? "" : "none";
+  });
+  for (const [id, r] of rows) if (!seen.has(id)) { r.el.remove(); if (!latest.find((d) => d.id === id)) rows.delete(id); }
+  if (!shown.length) {
+    let e = list.querySelector(".empty-plate");
+    if (!e) { e = el("div", "empty-plate"); list.append(e); }
+    e.replaceChildren(el("p", "serif", latest.length ? "Nothing here." : "The plate is clean."), el("p", "", latest.length ? "Try another filter." : "Paste a link above, drop a .torrent here, or press / to start typing."));
+  } else { const e = list.querySelector(".empty-plate"); if (e) e.remove(); }
+}
+
+/* ===== focus ===== */
+let room = null; // built skeleton for the selected download
+function current() { return latest.find((d) => d.id === selected) || null; }
+function actionsFor(d) {
+  const play = d.media && d.kind !== "zip" && (d.status === "downloading" || d.status === "seeding" || d.status === "completed" || (d.status === "paused" && d.done > 0));
+  const primary = [];
+  if (play) primary.push(["Play", "play", "rat", "i-play"]);
+  switch (d.status) {
+    case "downloading": case "probing": case "queued": case "verifying": primary.push(["Pause", "pause", "", "i-pause"]); break;
+    case "seeding": primary.push(["Stop sharing", "pause", "", ""]); break;
+    case "paused": primary.push(["Resume", "resume", "gold", "i-play"]); break;
+    case "error": primary.push(/changed on the server|checksum/.test(d.error || "") ? ["Start over", "restart", "gold", ""] : ["Try again", "retry", "gold", ""]); break;
+    case "completed": primary.push(["Open", "open", "gold", ""]); if (d.archive && !d.extracted) primary.push(["Extract", "extract", "", ""]); break;
+  }
+  const more = [["Show in folder", "reveal"], ["Copy link", "copy"], null, ["Remove from list", "remove"]];
+  if (d.status === "completed" || d.status === "seeding" || (d.kind === "torrent" && d.done > 0)) more.push(["Delete files…", "delete", "danger"]);
+  return { primary, more };
+}
+async function act(d, a) {
+  if (a === "play") { window.open(`/play/${d.id}?token=${encodeURIComponent(TOKEN)}`, "_blank"); return; }
+  if (a === "copy") { try { await navigator.clipboard.writeText(d.url); toast("Link copied"); } catch (e) { toast(d.url); } return; }
+  if (a === "remove" || a === "delete") {
+    if (a === "delete" && !confirm(`Delete “${d.filename}” from your disk? This can’t be undone.`)) return;
+    try { await api("DELETE", `/api/downloads/${d.id}` + (a === "delete" ? "?deleteFile=1" : "")); toast(a === "delete" ? "Files deleted" : "Removed from the list"); selected = null; userPicked = false; }
+    catch (e) { toast(e.message); } return;
+  }
+  if (a === "extract") toast("Unpacking…");
+  try { await api("POST", `/api/downloads/${d.id}/${a}`); } catch (e) { toast(e.message); }
+}
+
+function welcome() {
+  const f = $("focus"); f.replaceChildren();
+  const w = el("div", "welcome");
+  w.append(el("h1", "", "Feed me."), el("p", "lede", "Glutton swallows whatever you give it, as fast as the line allows, and shows you every bite."));
+  const menu = el("div", "menu-card");
+  const courses = [
+    ["I", "A link", "Splits it across up to 128 connections and keeps the fastest ones.", "https://…/file.iso"],
+    ["II", "A magnet or .torrent", "Trackers, the DHT, peer exchange and your local network, all at once.", "magnet:?xt=urn:btih:…"],
+    ["III", "A web page", "Lists every file it links to so you can take some, or all, of one kind.", "https://…/downloads/"],
+    ["IV", "A .zip link", "Looks inside and fetches only the files you pick.", "https://…/archive.zip"],
+    ["V", "A pattern", "Expands into every link it describes.", "photo[001-250].jpg"],
+  ];
+  for (const [n, t, p, ex] of courses) {
+    const c = el("div", "course"); const mid = el("div"); mid.append(el("b", "", t), el("p", "", p));
+    c.append(el("span", "no", n), mid, el("code", "", ex)); menu.append(c);
+  }
+  w.append(menu); f.append(w);
+}
+
+function buildRoom(d) {
+  const f = $("focus"); f.replaceChildren();
+  const back = el("button", "btn ghost back", "← Downloads"); back.onclick = () => $("app").classList.remove("focused");
+  const head = el("header", "f-head"), title = el("div", "f-title");
+  title.append(el("p", "f-kind"), el("h1", "f-name"));
+  const actions = el("div", "f-actions");
+  head.append(title, actions);
+  const hero = el("section", "hero");
+  const he = el("div", "hero-eta"); he.append(el("span", "n num"), el("span", "u"));
+  const facts = el("div", "facts num");
+  const hb = el("div", "hero-bar"); hb.append(el("i")); hb.append(svgUse("i-fork", "fork"));
+  hero.append(he, facts, hb);
+  const err = el("div", "f-error"); err.hidden = true;
+  const note = el("p", "f-note"); note.hidden = true;
+  const tabs = el("nav", "tabs"); tabs.setAttribute("role", "tablist");
+  const panels = el("div", "panels");
+  f.append(back, head, hero, err, note, tabs, panels);
+  room = { id: d.id, kind: d.kind, f, title, actions, he, facts, hb, err, note, tabs, panels, actKey: "", tabKey: "", flashes: new Map(), prevMap: null, hover: -1, rarity: false, fileSel: null, feedTop: 0 };
+}
+
+function setTabs(d) {
+  const t = d.torrent, list = [["overview", "Overview"], ["hood", "Under the hood"], ["log", "Decisions", (d.events || []).length]];
+  if (d.kind === "torrent" && t && t.files && t.files.length > 1) list.push(["files", "Files", t.files.length]);
+  const key = list.map((x) => x[0]).join();
+  if (room.tabKey === key) { for (const b of room.tabs.children) { b.setAttribute("aria-selected", b.dataset.t === tab); const n = list.find((x) => x[0] === b.dataset.t); const sup = b.querySelector("sup"); if (sup && n) sup.textContent = n[2] || ""; } return; }
+  room.tabKey = key; room.tabs.replaceChildren();
+  if (!list.find((x) => x[0] === tab)) tab = "overview";
+  for (const [k, label, n] of list) {
+    const b = el("button", "", label); b.dataset.t = k; b.setAttribute("role", "tab"); b.setAttribute("aria-selected", k === tab);
+    if (n != null) b.append(el("sup", "num", n || ""));
+    b.onclick = () => { tab = k; room.panelKey = ""; renderFocus(); };
+    room.tabs.append(b);
+  }
+}
+
+function renderFocus() {
+  const d0 = current();
+  if (!d0) {
+    if (latest.length && !userPicked) { const pick = latest.find(isActive) || latest[0]; selected = pick.id; connect(); }
+    else { room = null; welcome(); return; }
+  }
+  const d = Object.assign({}, current(), detail && detail.id === selected ? detail : {});
+  if (!room || room.id !== d.id) buildRoom(d);
+  // header
+  let host = ""; try { host = new URL(d.url).host; } catch (e) {}
+  room.title.querySelector(".f-kind").textContent = d.kind === "torrent" ? "Torrent" + (d.torrent && d.torrent.peers ? ` · ${d.torrent.peers} peers` : "") : d.kind === "zip" ? `Picked from a zip on ${host}` : `From ${host}`;
+  const nm = room.title.querySelector(".f-name"); if (nm.textContent !== d.filename) nm.textContent = d.filename;
+  const { primary, more } = actionsFor(d), key = primary.map((p) => p[1]).join() + "|" + more.map((m) => m && m[1]).join();
+  if (room.actKey !== key) {
+    room.actKey = key; room.actions.replaceChildren();
+    for (const [label, a, style, icon] of primary) { const b = el("button", "btn " + style); if (icon) b.append(svgUse(icon)); b.append(label); b.onclick = () => act(current() || d, a); room.actions.append(b); }
+    const mb = el("button", "btn ghost"); mb.append(svgUse("i-more")); mb.setAttribute("aria-label", "More actions"); mb.setAttribute("aria-haspopup", "menu");
+    const menu = el("div", "menu"); menu.hidden = true; menu.setAttribute("role", "menu");
+    for (const m of more) { if (!m) { menu.append(el("hr")); continue; } const b = el("button", m[2] || "", m[0]); b.setAttribute("role", "menuitem"); b.onclick = () => { menu.hidden = true; act(current() || d, m[1]); }; menu.append(b); }
+    mb.onclick = (e) => { e.stopPropagation(); menu.hidden = !menu.hidden; };
+    document.addEventListener("click", () => (menu.hidden = true));
+    room.actions.append(mb, menu);
+  }
+  // hero: time left is the loudest thing
+  const n = room.he.querySelector(".n"), u = room.he.querySelector(".u");
+  const frac = d.status === "completed" || d.status === "seeding" ? 1 : d.size > 0 ? d.done / d.size : 0;
+  let big, unit, word = false;
+  if (d.status === "downloading") { const e = eta(d.eta); if (e) { big = e.n; unit = e.u; } else { big = d.size > 0 ? `${Math.floor(frac * 100)}%` : bytes(d.done); unit = d.size > 0 ? "measuring speed…" : "size unknown — streaming"; } }
+  else if (d.status === "completed") { big = "Done"; word = true; unit = d.finished ? `finished ${ago(d.finished)}${d.elapsed > 0 ? `, took ${dur(d.elapsed)}` : ""}` : ""; }
+  else if (d.status === "seeding") { big = "Done"; word = true; unit = `sharing back at ${spd(d.upSpeed)}`; }
+  else if (d.status === "paused") { big = "Paused"; word = true; unit = d.size > 0 ? `${Math.floor(frac * 100)}% eaten so far` : ""; }
+  else if (d.status === "queued") { big = "Next"; word = true; unit = "waiting for a free slot"; }
+  else if (d.status === "error") { big = "Failed"; word = true; unit = "details below"; }
+  else { big = "Starting"; word = true; unit = d.kind === "torrent" ? "looking for peers" : "opening the line"; }
+  n.textContent = big; n.classList.toggle("word", word); u.textContent = unit;
+  room.facts.replaceChildren();
+  const fact = (v, l) => { const x = el("div", "fact"); x.append(el("b", "", v), el("span", "", l)); room.facts.append(x); };
+  if (d.size > 0) fact(`${Math.floor(frac * 100)}%`, `of ${bytes(d.size)}`); else fact(bytes(d.done), "so far");
+  if (d.status === "downloading") fact(spd(d.speed), d.avgSpeed > 0 ? `average ${spd(d.avgSpeed)}` : "right now");
+  else if (d.status === "completed" && d.elapsed > 0) fact(spd(d.size / d.elapsed), "average");
+  if (d.kind === "torrent" && d.torrent) fact(String(d.torrent.peers), d.torrent.seeds ? `peers, ${d.torrent.seeds} seeds` : "peers");
+  else if (d.kind === "http") fact(String(d.status === "completed" ? d.peakConns : d.conns), d.status === "completed" ? "connections at peak" : `connections, aiming for ${d.target}`);
+  if (d.verify === "ok") fact("Verified", d.sumSource ? `against ${d.sumSource.replace(/^the /, "")}` : "checksum matches");
+  room.hb.querySelector("i").style.width = `${(frac * 100).toFixed(2)}%`;
+  const fk = room.hb.querySelector(".fork"); fk.style.left = `${(frac * 100).toFixed(2)}%`; fk.style.display = d.status === "downloading" ? "" : "none";
+  room.err.hidden = !d.error;
+  if (d.error) { room.err.replaceChildren(el("b", "", "What went wrong: "), document.createTextNode(d.error.charAt(0).toUpperCase() + d.error.slice(1) + ".")); }
+  room.note.hidden = !d.warning || d.status === "completed"; room.note.textContent = d.warning || "";
+  setTabs(d);
+  renderPanel(d);
+}
+
+/* ===== panels ===== */
+function renderPanel(d) {
+  const P = room.panels, k = tab + ":" + d.kind;
+  if (room.panelKey !== k) { room.panelKey = k; P.replaceChildren(); room.parts = null; }
+  if (tab === "overview") return overview(P, d);
+  if (tab === "hood") return hood(P, d);
+  if (tab === "log") return logPanel(P, d);
+  if (tab === "files") return filesPanel(P, d);
+}
+
+function overview(P, d) {
+  if (!room.parts) {
+    const stage = el("section", "stage"), sh = el("div", "stage-head");
+    sh.append(el("h3", "", d.kind === "torrent" ? "The pieces" : "The bites"), el("span", "num"));
+    const wrap = el("div"); wrap.style.position = "relative";
+    const cv = el("canvas", "chunks"); cv.setAttribute("role", "img"); cv.setAttribute("aria-label", "Chunk map");
+    const tip = el("div", "tip"); tip.hidden = true; wrap.append(cv, tip);
+    const lg = el("div", "legend");
+    stage.append(sh, wrap, lg);
+    const cols = el("div", "cols");
+    const left = el("section", "sec"); left.append(el("h3", "", "Latest moves"), el("ul", "ledger"));
+    const right = el("section", "sec"); const h = el("h3", "", "Speed"); h.append(el("span", "num")); right.append(h);
+    const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg"); svg.setAttribute("class", "graph"); svg.setAttribute("preserveAspectRatio", "none"); right.append(svg, el("div", "minis num"));
+    cols.append(left, right);
+    P.append(stage, cols);
+    room.parts = { stage, sh, cv, tip, lg, ledger: left.querySelector(".ledger"), graphH: h.querySelector("span"), svg, minis: right.querySelector(".minis") };
+    cv.addEventListener("mousemove", (e) => { const r = cv.getBoundingClientRect(); room.hover = cellAt(e.clientX - r.left, e.clientY - r.top); drawChunks(); });
+    cv.addEventListener("mouseleave", () => { room.hover = -1; tip.hidden = true; drawChunks(); });
+    renderLegend(d);
+  }
+  const p = room.parts;
+  room.cells = b64(d.map); room.act = b64(d.act); room.avail = d.torrent ? b64(d.torrent.avail) : null; room.d = d;
+  if (room.prevMap && room.prevMap.length === room.cells.length && !REDUCED) { const t = performance.now(); for (let i = 0; i < room.cells.length; i++) if (room.cells[i] >= 10 && room.prevMap[i] < 10) room.flashes.set(i, t); }
+  room.prevMap = room.cells;
+  const cap = p.sh.querySelector("span"), t = d.torrent;
+  if (d.kind === "torrent" && t && t.pieces) cap.textContent = `${t.have} of ${t.pieces} pieces · ${bytes(t.pieceLen)} each` + (room.cells.length < t.pieces ? ` · ${Math.ceil(t.pieces / room.cells.length)} per square` : "") + (t.active ? ` · ${t.active} in flight` : "");
+  else if (d.size > 0 && room.cells.length) cap.textContent = `${room.cells.length} squares of ${bytes(d.size / room.cells.length)}`;
+  else cap.textContent = d.kind === "torrent" ? "appear once the details arrive" : d.kind === "zip" ? "zip extractions don’t have a map" : "";
+  p.stage.hidden = d.kind === "zip";
+  drawChunks(); animate();
+  ledger(p.ledger, (d.events || []).slice(-6));
+  graph(p.svg, d.history || [], p.graphH, d);
+  p.minis.replaceChildren();
+  const mini = (v, l) => { const x = el("div", "mini"); x.append(el("b", "", v), el("span", "", l)); p.minis.append(x); };
+  if (d.kind === "torrent" && t) { mini(String(t.unchokedUs), "peers sending"); mini(String(t.uploading), "we upload to"); mini(bytes(t.wasted), "spent on races"); }
+  else if (d.kind === "http") { mini(String(d.steals), "pieces split"); mini(String(d.evictions), "slow ones replaced"); mini({ slowstart: "Ramping", probe: "Tuning", hold: "Holding", fixed: "Fixed" }[d.phase] || "—", d.learned ? "started from memory" : "strategy"); }
+}
+
+function graph(svg, hist, label, d) {
+  const W = 320, H = 120; svg.setAttribute("viewBox", `0 0 ${W} ${H}`);
+  if (hist.length < 2) { svg.innerHTML = ""; label.textContent = d.status === "completed" ? "finished" : "warming up"; return; }
+  const max = Math.max(...hist, 1), n = hist.length, pts = hist.map((x, i) => `${((i / (n - 1)) * W).toFixed(1)},${(H - 2 - (x / max) * (H - 10)).toFixed(1)}`).join(" ");
+  const ink = getComputedStyle(svg).color;
+  svg.innerHTML = `<polygon points="0,${H} ${pts} ${W},${H}" fill="url(#hatchPat)" style="color:${css("--text-3")}" opacity=".7"/><polyline points="${pts}" fill="none" stroke="${css("--text")}" stroke-width="1.75" vector-effect="non-scaling-stroke" stroke-linejoin="round"/>`;
+  label.textContent = `peak ${spd(max)}`;
+}
+
+const KIND = {
+  ramp: ["ramp", ""], split: ["split", "hot"], evict: ["swap", "gold"], throttle: ["limit", "bad"], learn: ["learned", "ok"], mirror: ["mirror", "gold"], error: ["error", "bad"],
+  done: ["done", "ok"], tracker: ["tracker", ""], dht: ["DHT", ""], pex: ["PEX", ""], meta: ["details", ""], peer: ["swarm", ""], hash: ["check", "ok"], endgame: ["endgame", "hot"],
+  webseed: ["web seed", "gold"], check: ["disk", ""], seed: ["sharing", "ok"], spread: ["edges", "hot"], info: ["note", ""], zip: ["zip", "gold"], focus: ["stream", "hot"], lan: ["LAN", "ok"], files: ["files", ""],
+};
+function ledger(ul, events) {
+  const list = events.slice().reverse(), top = list.length ? list[0].t : 0, prev = ul.dataset.top ? +ul.dataset.top : 0;
+  ul.dataset.top = top; ul.replaceChildren();
+  for (const e of list) {
+    const li = el("li"); if (prev && e.t > prev) li.className = "fresh";
+    const [label, cls] = KIND[e.k] || [e.k, ""];
+    const k = el("span", "k " + cls, label); k.append(el("span", "t", ago(e.t)));
+    li.append(k, el("span", "", e.m)); ul.append(li);
+  }
+  if (!list.length) ul.append(el("li", "", "Nothing yet — the first decision is moments away."));
+}
+function logPanel(P, d) {
+  if (!room.parts) { const s = el("section", "sec"); const h = el("h3", "", "Every decision, newest first"); h.append(el("span", "", "what Glutton noticed and what it did about it")); s.append(h, el("ul", "ledger")); P.append(s); room.parts = { ul: s.querySelector("ul") }; }
+  ledger(room.parts.ul, d.events || []);
+}
+
+function table(headers, data, right) {
+  const t = el("table", "num"), th = el("thead"), tr = el("tr");
+  headers.forEach((h, i) => tr.append(el("th", right.includes(i) ? "r" : "", h))); th.append(tr); t.append(th);
+  const tb = el("tbody");
+  for (const r of data) { const row = el("tr"); r.forEach((c, i) => { const td = el("td", right.includes(i) ? "r" : headers[i] === "State" ? "wrap" : ""); c instanceof Node ? td.append(c) : (td.textContent = c); row.append(td); }); tb.append(row); }
+  t.append(tb); const w = el("div", "tscroll"); w.append(t); return w;
+}
+function section(P, title, sub) { const s = el("section", "sec"), h = el("h3", "", title); if (sub) h.append(el("span", "", sub)); s.append(h); P.append(s); return s; }
+const SRC = [["tracker", "Trackers", "--text"], ["dht", "DHT", "--rat"], ["pex", "Peer exchange", "--gold"], ["lan", "Local network", "--ok"], ["incoming", "Came to us", "--text-3"], ["magnet", "Magnet hint", "--teeth"]];
+
+function hood(P, d) {
+  P.replaceChildren();
+  const t = d.torrent;
+  if (d.kind === "torrent" && t) {
+    const peers = (t.webseeds || []).concat(t.peerList || []);
+    const s1 = section(P, "The swarm", `${t.peers} connected · ${t.unchokedUs} sending to us · ${t.encrypted} encrypted`);
+    s1.append(peers.length ? table(["Peer", "Client", "Found via", "↓", "↑", "Has", "State"], peers.slice(0, 80).map((p) => {
+      const nm = el("span"); nm.append(el("span", "dot" + (p.source === "webseed" ? " web" : p.down > 1024 ? "" : " idle")), p.addr);
+      const bar = el("span", "mbar"); const b = el("b"); b.style.width = `${Math.round((p.progress || 0) * 100)}%`; bar.append(b);
+      return [nm, p.client || "—", (SRC.find((x) => x[0] === p.source) || [0, p.source])[1], p.down > 0 ? spd(p.down) : "—", p.up > 0 ? spd(p.up) : "—", p.source === "webseed" ? "" : bar, p.flags || ""];
+    }), [3, 4]) : el("p", "explain", "No peers yet — asking trackers, the DHT and the local network."));
+    const s2 = section(P, "Where peers came from", `${t.known} addresses known`);
+    const total = Object.values(t.sources || {}).reduce((a, b) => a + b, 0) || 1, bar = el("div", "srcbar"), lg = el("div", "srcleg");
+    for (const [k, label, c] of SRC) { const n = (t.sources || {})[k] || 0; if (!n) continue; const b = el("b"); b.style.width = `${(n / total) * 100}%`; b.style.background = `var(${c})`; bar.append(b); const s = el("span"); const i = el("i"); i.style.background = `var(${c})`; s.append(i, `${label} ${n}${(t.connected || {})[k] ? ` (${t.connected[k]} connected)` : ""}`); lg.append(s); }
+    s2.append(bar, lg);
+    const kv = el("dl", "kv"); kv.style.marginTop = "14px";
+    const add = (k, v) => { if (v) kv.append(el("dt", "", k), el("dd", "", v)); };
+    add("DHT", t.private ? "off — private torrent" : `${t.dhtNodes} nodes known, ${t.dhtFound} peers found`);
+    add("Listening on", `port ${t.port}${t.extIP ? ` at ${t.extIP}` : ""}`); add("Router", t.upnp);
+    s2.append(kv);
+    if (t.trackers && t.trackers.length) {
+      const s3 = section(P, "Trackers", `${t.trackersOK} of ${t.trackers.length} answering`);
+      s3.append(table(["Tracker", "Peers", "Seeds", "Status"], t.trackers.slice().sort((a, b) => (b.peers || 0) - (a.peers || 0)).slice(0, 20).map((x) => { let h = x.url; try { h = new URL(x.url).host; } catch (e) {} return [h, x.peers ? String(x.peers) : "—", x.seeders ? String(x.seeders) : "—", x.status]; }), [1, 2]));
+    }
+  } else if (d.kind === "http") {
+    const s1 = section(P, "Connections", d.rangeOK ? `${d.conns} open · target ${d.target} of ${d.maxConns}` : "one stream — this server can’t split files");
+    s1.append((d.connList || []).length ? table(["Connection", "Speed", "Left in its piece", "Open for"], d.connList.map((c) => { const nm = el("span"); nm.append(el("span", "dot" + (c.state === "retrying" ? " bad" : "")), `#${c.id} ${c.host || ""}`); return [nm, c.state === "active" ? spd(c.speed) : c.state, c.end > 1e17 ? "—" : bytes(c.end - c.pos), dur(c.age)]; }), [1, 2, 3]) : el("p", "explain", d.status === "downloading" ? "Finishing up." : "No connections open right now."));
+    if (d.edges && d.edges.length > 1) section(P, "Server addresses", `${d.edges.length} found · connections go to the fastest`).append(table(["Address", "Connections", "Speed each", "Downloaded"], d.edges.slice(0, 20).map((e) => [e.ip, String(e.active), e.speed > 0 ? spd(e.speed) : "—", e.bytes ? bytes(e.bytes) : "—"]), [1, 2, 3]));
+    if (d.mirrors && d.mirrors.length > 1) section(P, "Sources", `${d.mirrors.length} mirrors`).append(table(["Server", "Connections", "Downloaded", "State"], d.mirrors.map((m) => [m.host, String(m.active), bytes(m.bytes), m.state]), [1, 2]));
+  }
+  const s = section(P, "Details");
+  const kv = el("dl", "kv"), add = (k, v) => { if (v) kv.append(el("dt", "", k), el("dd", "", v)); };
+  add("Saved in", d.path || d.dir); add(d.kind === "torrent" ? "Magnet" : "Link", d.url);
+  if (t) add("Info hash", t.infoHash);
+  add("Checksum", d.checksum ? `${d.checksum}${d.verify ? ` — ${d.verify === "ok" ? "verified" : d.verify}` : ""}${d.sumSource ? ` (from ${d.sumSource})` : ""}` : "");
+  add("Unpacked into", d.extracted); add("Speed limit", d.rateLimit > 0 ? spd(d.rateLimit) : ""); add("Appetite", (APPETITE[d.greed] || ["—"])[0]);
+  s.append(kv);
+}
+
+function filesPanel(P, d) {
+  const t = d.torrent; if (!t || !t.files) return;
+  if (room.fileSel && P.querySelector(".files")) return; // don't clobber unsaved ticks
+  P.replaceChildren();
+  const s = section(P, "Files", `${t.files.filter((f) => f.selected).length} of ${t.files.length} chosen`);
+  const box = el("div", "files");
+  for (const f of t.files) {
+    const lab = el("label"), cb = el("input"); cb.type = "checkbox"; cb.checked = room.fileSel ? room.fileSel.has(f.index) : f.selected;
+    cb.onchange = () => { if (!room.fileSel) room.fileSel = new Set(t.files.filter((x) => x.selected).map((x) => x.index)); cb.checked ? room.fileSel.add(f.index) : room.fileSel.delete(f.index); save.hidden = false; };
+    const name = el("span", "", f.path); name.style.cssText = "overflow:hidden;text-overflow:ellipsis;white-space:nowrap";
+    const right = el("span", "p num", f.selected ? `${f.length ? Math.round((f.done / f.length) * 100) : 100}%` : "skipped");
+    if (f.selected && /\.(mp4|m4v|webm|mkv|mov|mp3|m4a|flac|ogg|opus|wav)$/i.test(f.path)) { const pl = el("button", "linkish", "Play"); pl.onclick = (e) => { e.preventDefault(); window.open(`/play/${d.id}?token=${encodeURIComponent(TOKEN)}&file=${f.index}`, "_blank"); }; right.append(pl); }
+    lab.append(cb, name, el("span", "p num", bytes(f.length)), right); box.append(lab);
+  }
+  const save = el("button", "btn gold", "Download only the ticked files"); save.hidden = true; save.style.marginTop = "14px";
+  save.onclick = async () => { try { await api("POST", `/api/downloads/${d.id}/files`, { files: [...room.fileSel] }); room.fileSel = null; toast("Saved — only those files will be fetched"); } catch (e) { toast(e.message); } };
+  s.append(box, save);
+}
+
+/* ===== chunk map ===== */
+const GAP = 2;
+function layout() {
+  const cv = room && room.parts && room.parts.cv; if (!cv) return null;
+  const w = cv.clientWidth, n = room.cells ? room.cells.length : 0; if (!w || !n) return null;
+  const cell = Math.max(5, Math.min(16, Math.floor(Math.sqrt((w * 190) / n)) - GAP)), cols = Math.max(1, Math.floor((w + GAP) / (cell + GAP))), rowsN = Math.ceil(n / cols);
+  return { cell, cols, rows: rowsN, w, h: rowsN * (cell + GAP) - GAP };
+}
+function cellAt(x, y) { const L = layout(); if (!L) return -1; const c = Math.floor(x / (L.cell + GAP)), r = Math.floor(y / (L.cell + GAP)); if (c >= L.cols || r >= L.rows) return -1; const i = r * L.cols + c; return i < room.cells.length ? i : -1; }
+function drawChunks() {
+  if (!room || !room.parts || !room.parts.cv) return;
+  const cv = room.parts.cv, L = layout();
+  if (!L) { cv.height = 0; cv.style.height = "0px"; return; }
+  const dpr = devicePixelRatio || 1;
+  if (cv.width !== Math.round(L.w * dpr) || cv.height !== Math.round(L.h * dpr)) { cv.width = Math.round(L.w * dpr); cv.height = Math.round(L.h * dpr); cv.style.height = L.h + "px"; }
+  const c = cv.getContext("2d"); c.setTransform(dpr, 0, 0, dpr, 0, 0); c.clearRect(0, 0, L.w, L.h);
+  const d = room.d, cells = room.cells, act = room.act || [], avail = room.avail || [], now = performance.now(), running = d.status === "downloading";
+  const C = { done: css("--on-maw"), pend: css("--maw-3"), rat: css("--rat"), gold: css("--gold"), teeth: css("--teeth"), bad: "#FF8A6B" };
+  const pulse = REDUCED ? 1 : 0.55 + 0.45 * Math.sin(now / 200);
+  let maxAv = 1; if (room.rarity) for (const a of avail) if (a < 255) maxAv = Math.max(maxAv, a);
+  for (let i = 0; i < cells.length; i++) {
+    const x = (i % L.cols) * (L.cell + GAP), y = Math.floor(i / L.cols) * (L.cell + GAP), s = L.cell, v = cells[i], a = act[i] || 0;
+    c.fillStyle = C.pend; c.fillRect(x, y, s, s);
+    if (room.rarity && v < 10 && avail.length) { const av = avail[i]; c.globalAlpha = av === 0 ? .8 : .15 + .6 * (av / maxAv); c.fillStyle = av === 0 ? C.bad : C.gold; c.fillRect(x, y, s, s); c.globalAlpha = 1; }
+    if (v === 11) { c.fillStyle = C.teeth; c.fillRect(x, y, s, s); }
+    else if (v === 12) { c.fillStyle = C.bad; c.fillRect(x, y, s, s); }
+    else if (v >= 10) { c.fillStyle = C.done; c.fillRect(x, y, s, s); }
+    else if (v > 0) { // engraved: partial bites drawn as hatching
+      c.save(); c.beginPath(); c.rect(x, y, s, s); c.clip(); c.strokeStyle = C.done; c.lineWidth = 1;
+      const fh = Math.round((s * v) / 10); for (let k = -s; k < s; k += 3) { c.beginPath(); c.moveTo(x + k, y + s); c.lineTo(x + k + fh, y + s - fh); c.stroke(); }
+      c.fillStyle = C.done; c.fillRect(x, y + s - Math.max(1, Math.round(fh / 3)), s, Math.max(1, Math.round(fh / 3))); c.restore();
+    }
+    if (running && a) {
+      if (a === 4 || a === 2 || a === 3) { c.globalAlpha = a === 4 ? pulse : .5 + .5 * pulse; c.fillStyle = a === 2 ? C.gold : a === 3 ? C.teeth : C.rat; c.fillRect(x, y, s, s); c.globalAlpha = 1; }
+      else if (d.kind === "torrent") { c.strokeStyle = C.rat; c.lineWidth = 1.25; c.strokeRect(x + .6, y + .6, s - 1.2, s - 1.2); }
+      else { c.fillStyle = C.rat; c.fillRect(x + s / 2 - 1, y + s - 3, 2, 2); } // claimed: a quiet tick, only write heads glow
+    }
+    const fl = room.flashes.get(i);
+    if (fl) { const k = 1 - (now - fl) / 650; if (k <= 0) room.flashes.delete(i); else { c.globalAlpha = k; c.fillStyle = C.gold; c.fillRect(x - 1, y - 1, s + 2, s + 2); c.globalAlpha = 1; } }
+    if (i === room.hover) { c.strokeStyle = C.teeth; c.lineWidth = 1.5; c.strokeRect(x - 1, y - 1, s + 2, s + 2); }
+  }
+  const tip = room.parts.tip;
+  if (room.hover >= 0) {
+    const i = room.hover, n = cells.length, x = (i % L.cols) * (L.cell + GAP) + L.cell / 2, y = Math.floor(i / L.cols) * (L.cell + GAP), v = cells[i], a = act[i] || 0;
+    let what;
+    if (d.kind === "torrent" && d.torrent && d.torrent.pieces) { const P = d.torrent.pieces, lo = Math.floor((i * P) / n), hi = Math.max(lo, Math.floor(((i + 1) * P) / n) - 1); what = lo === hi ? `Piece ${lo}` : `Pieces ${lo}–${hi}`; if (avail.length && v < 10) what += avail[i] === 0 ? " · no connected peer has it" : ` · ${avail[i]} peer${avail[i] === 1 ? "" : "s"} have it`; }
+    else what = `${bytes((i * d.size) / n)} – ${bytes(((i + 1) * d.size) / n)}`;
+    const st = v === 11 ? "checking" : v === 12 ? "failed a check, refetching" : v >= 10 ? "eaten" : v > 0 ? `${v * 10}% eaten` : "waiting";
+    const by = running ? (a === 2 ? ", raced on several peers" : a === 3 ? ", from a web seed" : a === 4 ? ", a connection is writing here" : a === 1 ? (d.kind === "torrent" ? ", requested" : ", claimed") : "") : "";
+    tip.textContent = `${what} — ${st}${by}`; tip.style.left = Math.min(Math.max(x, 130), L.w - 130) + "px"; tip.style.top = y + "px"; tip.hidden = false;
+  } else tip.hidden = true;
+}
+function renderLegend(d) {
+  const lg = room.parts.lg; lg.replaceChildren();
+  const items = [["--on-maw", "Eaten"], ["--rat", d.kind === "torrent" ? "Being fetched" : "Connection writing"], ["--maw-3", "Waiting"]];
+  if (d.kind === "torrent") items.splice(2, 0, ["--gold", "Endgame race"], ["--teeth", "Web seed / checking"]);
+  for (const [v, t] of items) { const s = el("span"), i = el("i"); i.style.background = `var(${v})`; s.append(i, t); lg.append(s); }
+  const hint = el("span", "", "hatching = partly eaten"); lg.append(hint);
+  if (d.kind === "torrent") { const b = el("button", "", room.rarity ? "Hide rarity" : "Show rarity"); b.title = "Shade waiting pieces by how many peers have them"; b.onclick = () => { room.rarity = !room.rarity; renderLegend(d); drawChunks(); }; lg.append(b); }
+}
+let animating = false;
+function animate() {
+  if (animating) return; animating = true;
+  const step = () => { if (!room || !room.parts || !room.parts.cv || document.hidden || tab !== "overview") { animating = false; return; } drawChunks(); requestAnimationFrame(step); };
+  requestAnimationFrame(step);
+}
+
+/* ===== spark + totals ===== */
+function drawSpark(hist) {
+  const cv = $("spark"), dpr = devicePixelRatio || 1, w = cv.clientWidth, h = cv.clientHeight; if (!w) return;
+  if (cv.width !== Math.round(w * dpr)) { cv.width = Math.round(w * dpr); cv.height = Math.round(h * dpr); }
+  const c = cv.getContext("2d"); c.setTransform(dpr, 0, 0, dpr, 0, 0); c.clearRect(0, 0, w, h);
+  const data = hist.slice(-90), n = Math.max(60, data.length), max = Math.max(...data, 1), bw = w / n;
+  c.fillStyle = css("--text");
+  data.forEach((x, i) => { const bh = Math.max(1, (x / max) * (h - 2)); c.globalAlpha = i === data.length - 1 ? 1 : .35; c.fillRect((n - data.length + i) * bw, h - bh, Math.max(1, bw - 1.5), bh); });
+  c.globalAlpha = 1;
+}
+function renderTotals(st) {
+  const [v, u] = speedParts(st.speed || 0);
+  $("totalSpeed").replaceChildren(document.createTextNode(v), Object.assign(el("small"), { textContent: u }));
+  const today = new Date().toDateString();
+  const eaten = latest.filter((d) => d.status === "completed" && d.finished && new Date(d.finished).toDateString() === today);
+  const sum = eaten.reduce((a, d) => a + Math.max(0, d.size), 0);
+  const bits = [];
+  if (st.active) bits.push(`${st.active} downloading`);
+  if (st.seeding) bits.push(`${st.seeding} sharing, ↑ ${spd(st.up)}`);
+  if (st.limit > 0) bits.push(`capped at ${spd(st.limit)}`);
+  bits.push(eaten.length ? `${bytes(sum)} eaten today` : "nothing eaten yet today");
+  $("totalSub").textContent = bits.join(" · ");
+  drawSpark(st.history || []);
+  if (st.greed) setAppetiteUI(st.greed);
+  document.title = st.speed > 0 ? `${v} ${u} — Glutton` : "Glutton";
+}
+
+/* ===== live updates ===== */
+let retry = 500;
+function connect() {
+  if (es) es.close();
+  es = new EventSource(`/api/events?token=${encodeURIComponent(TOKEN)}` + (selected ? `&focus=${selected}` : ""));
+  es.onmessage = (e) => {
+    retry = 500; const s = JSON.parse(e.data);
+    const prev = new Map(latest.map((d) => [d.id, d.status]));
+    latest = s.downloads || []; lastStats = s.stats || {}; detail = s.detail || null;
+    for (const d of latest) { const p = prev.get(d.id); if (p && p !== "completed" && p !== "seeding" && (d.status === "completed" || d.status === "seeding")) notifyDone(d); }
+    renderMouth(lastStats); renderTotals(lastStats); renderList(); renderFocus();
+  };
+  es.onerror = () => { es.close(); $("totalSub").textContent = "Reconnecting to Glutton…"; setTimeout(connect, retry); retry = Math.min(retry * 2, 8000); };
+}
+connect();
+addEventListener("resize", () => { drawChunks(); drawSpark(lastStats.history || []); });
+document.querySelectorAll(".filters button").forEach((b) => b.addEventListener("click", () => { filter = b.dataset.f; document.querySelectorAll(".filters button").forEach((x) => x.setAttribute("aria-pressed", x === b)); renderList(); }));
+
+/* ===== keyboard ===== */
+document.addEventListener("keydown", (e) => {
+  if (e.target.closest("input, textarea, select, dialog")) return;
+  if (e.key === "/") { e.preventDefault(); input.focus(); return; }
+  const ids = [...$("list").querySelectorAll(".dish")].map((b) => [...rows.entries()].find(([, r]) => r.el === b)[0]);
+  const i = ids.indexOf(selected);
+  if (e.key === "j" || e.key === "ArrowDown") { e.preventDefault(); if (ids.length) select(ids[Math.min(ids.length - 1, i + 1)]); }
+  if (e.key === "k" || e.key === "ArrowUp") { e.preventDefault(); if (ids.length) select(ids[Math.max(0, i - 1)]); }
+  const d = current(); if (!d) return;
+  if (e.key === " ") { e.preventDefault(); act(d, isActive(d) || d.status === "seeding" ? "pause" : d.status === "paused" ? "resume" : d.status === "error" ? "retry" : ""); }
+  if (e.key === "p" && d.media) act(d, "play");
+  if (e.key === "Escape") $("app").classList.remove("focused");
+  if (["1", "2", "3", "4"].includes(e.key)) { const t = [...(room ? room.tabs.children : [])][+e.key - 1]; if (t) t.click(); }
+});
+
+/* ===== notifications ===== */
+function askNotify() { try { if ("Notification" in window && Notification.permission === "default") Notification.requestPermission(); } catch (e) {} }
+function notifyDone(d) { toast(`Eaten: ${d.filename}`); try { if (document.hidden && Notification.permission === "granted") new Notification("Glutton finished a download", { body: d.filename, icon: "/assets/icon.png" }); } catch (e) {} }
+
+/* ===== settings ===== */
+const rateStr = (n) => (n > 0 ? (n / 1048576 >= 1 ? (n / 1048576).toFixed(1).replace(/\.0$/, "") + "M" : Math.round(n / 1024) + "K") : "");
+function parseRate(s) { s = s.trim().toUpperCase().replace(/B(\/S)?$/, ""); if (!s) return 0; const m = s.match(/^([\d.]+)\s*([KMG]?)$/); if (!m) return null; return Math.round(+m[1] * { "": 1, K: 1024, M: 1048576, G: 1073741824 }[m[2]]); }
+async function openSettings() {
+  try {
+    const s = await api("GET", "/api/settings");
+    $("sDir").value = s.downloadDir; $("sActive").value = s.maxActive; $("sMax").value = s.maxConns || ""; $("sInit").value = s.initConns || "";
+    $("sLimit").value = rateStr(s.globalLimit); $("sUA").value = s.userAgent; $("sLearn").checked = s.learn; $("sToken").value = TOKEN;
+    $("sGreed").value = s.greed || "greedy"; $("sUp").value = rateStr(s.uploadLimit); $("sRatio").value = s.seedRatio || "";
+    $("sEnc").value = s.encryption || "prefer"; $("sUPnP").checked = !!s.upnp; $("sHunt").checked = !!s.hunt; $("sDedup").checked = !!s.dedup; $("sExtract").checked = !!s.autoExtract;
+    const bt = lastStats.bt;
+    $("btInfo").textContent = bt ? `Listening on port ${bt.port}${bt.extIP ? ` at ${bt.extIP}` : ""}. Router: ${bt.upnp}. DHT: ${bt.dhtNodes} nodes. Local network discovery: ${bt.lsd || "off"}. Port, encryption and router changes apply after a restart.` : "The torrent engine starts with your first torrent. Encryption and router changes apply after a restart.";
+    $("settings").showModal();
+  } catch (e) { toast(e.message); }
+}
+$("openSettings").addEventListener("click", openSettings); $("openSettings2").addEventListener("click", openSettings);
+$("setForm").addEventListener("submit", async (e) => {
+  if (e.submitter && e.submitter.value !== "save") return;
+  const lim = parseRate($("sLimit").value), up = parseRate($("sUp").value);
+  if (lim == null || up == null) { e.preventDefault(); toast("Write speed limits like 20M or 800K"); return; }
+  try {
+    await api("PUT", "/api/settings", { downloadDir: $("sDir").value.trim(), maxActive: +$("sActive").value, maxConns: +$("sMax").value || 0, initConns: +$("sInit").value || 0, globalLimit: lim,
+      userAgent: $("sUA").value, learn: $("sLearn").checked, greed: $("sGreed").value, uploadLimit: up, seedRatio: +$("sRatio").value || 0, encryption: $("sEnc").value, upnp: $("sUPnP").checked,
+      hunt: $("sHunt").checked, dedup: $("sDedup").checked, autoExtract: $("sExtract").checked });
+    toast("Settings saved");
+  } catch (err) { toast(err.message); }
+});
+$("copyToken").addEventListener("click", async () => { try { await navigator.clipboard.writeText(TOKEN); toast("Key copied — paste it into the browser extension"); } catch (e) { $("sToken").select(); } });
+$("forget").addEventListener("click", async () => { await api("POST", "/api/all/forget-hosts"); toast("Forgot what it learned about sites"); });
+$("magnetHandler").addEventListener("click", () => { try { navigator.registerProtocolHandler("magnet", location.origin + "/?magnet=%s"); toast("Your browser will ask to confirm"); } catch (e) { toast("This browser won’t allow it here: " + e.message); } });
+setAppetiteUI("greedy");
+</script>
+</body>
+</html>

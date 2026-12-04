@@ -1,0 +1,34 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<style>
+  body { width: 280px; margin: 0; padding: 14px 16px; font: 14px/1.4 "Segoe UI", -apple-system, system-ui, sans-serif; color: #111311; background: #A4CDB6; }
+  @media (prefers-color-scheme: dark) { body { color: #E7ECF2; background: #1D242E; } input { background: #151A21; color: inherit; border-color: #2C3542 !important; } }
+  h1 { font: 400 22px/1 "Bodoni 72", Didot, Georgia, serif; margin: 0 0 12px; display: flex; align-items: center; gap: 8px; }
+  
+  label { display: block; font-size: 12.5px; color: #5F6B7B; margin: 10px 0 4px; }
+  input[type=text], input[type=number] { width: 100%; box-sizing: border-box; border: 1px solid #D9DFE7; border-radius: 7px; padding: 6px 8px; font: inherit; }
+  .row { display: flex; gap: 10px; }
+  .row > div { flex: 1; }
+  .toggle { display: flex; align-items: center; gap: 8px; margin: 4px 0 2px; font-size: 14px; color: inherit; }
+  .toggle input { accent-color: #2E46D8; width: 16px; height: 16px; }
+  button { margin-top: 12px; width: 100%; padding: 8px; border: 0; border-radius: 8px; background: #D6A632; color: #111311; font: inherit; font-weight: 600; cursor: pointer; }
+  #status { margin-top: 8px; font-size: 12.5px; min-height: 18px; }
+  .ok { color: #1E8A5A; } .bad { color: #B4480F; }
+</style>
+</head>
+<body>
+  <h1><img src="icon.png" alt="" width="26" height="26" style="border-radius:50%;border:1.5px solid #111311"> Glutton</h1>
+  <label class="toggle"><input type="checkbox" id="enabled"> Send downloads to Glutton</label>
+  <label for="token">Glutton key (Settings in the app, or run “glutton token”)</label>
+  <input type="text" id="token" spellcheck="false" placeholder="Paste key">
+  <div class="row">
+    <div><label for="port">Port</label><input type="number" id="port"></div>
+    <div><label for="minMB">Skip files under (MB)</label><input type="number" id="minMB" min="0"></div>
+  </div>
+  <button id="save">Save and test</button>
+  <div id="status"></div>
+  <script src="popup.js"></script>
+</body>
+</html>

@@ -1,0 +1,1667 @@
+package engine
+
+import (
+	"context"
+	"crypto/md5"
+	"crypto/sha1"
+	"crypto/sha256"
+	"crypto/sha512"
+	"encoding/hex"
+	"errors"
+	"fmt"
+	"hash"
+	"io"
+	"math"
+	"math/rand/v2"
+	"net/http"
+	"os"
+	"path/filepath"
+	"sort"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"time"
+)
+
+type Status string
+
+const (
+	StatusQueued    Status = "queued"
+	StatusProbing   Status = "probing"
+	StatusRunning   Status = "downloading"
+	StatusPaused    Status = "paused"
+	StatusVerifying Status = "verifying"
+	StatusDone      Status = "completed"
+	StatusSeeding   Status = "seeding"
+	StatusError     Status = "error"
+)
+
+const (
+	partSuffix  = ".part"
+	unknownEnd  = int64(math.MaxInt64)
+	alignTo     = 64 << 10
+	readBufSize = 512 << 10
+	flushAt     = 256 << 10
+	tick        = 250 * time.Millisecond
+)
+
+// Options describe one download. URLs[0] is the primary source, the rest are mirrors.
+type Options struct {
+	URLs       []string          `json:"urls"`
+	Headers    map[string]string `json:"headers,omitempty"`
+	Dir        string            `json:"dir,omitempty"`
+	Filename   string            `json:"filename,omitempty"`
+	MaxConns   int               `json:"maxConns,omitempty"`
+	InitConns  int               `json:"initConns,omitempty"`
+	Sequential bool              `json:"sequential,omitempty"`
+	Checksum   string            `json:"checksum,omitempty"` // "sha256:<hex>", md5, sha1, sha512
+	RateLimit  int64             `json:"rateLimit,omitempty"`
+	Static     bool              `json:"static,omitempty"`   // classic fixed N-way split (for comparison)
+	Torrent    string            `json:"torrent,omitempty"`  // base64 .torrent file
+	Metalink   string            `json:"metalink,omitempty"` // base64 .meta4/.metalink file
+	SumSource  string            `json:"sumSource,omitempty"`
+	Pieces     *PieceHashes      `json:"pieces,omitempty"` // per-piece hashes (Metalink) for self-repair
+	ZipEntries []string          `json:"zipEntries,omitempty"`
+	Files      []int             `json:"files,omitempty"` // torrent: which files to download (nil = all)
+}
+
+type segment struct {
+	mu    sync.Mutex
+	start int64
+	pos   int64
+	end   int64
+	w     *worker // guarded by Download.mu
+}
+
+func (s *segment) bounds() (int64, int64) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.pos, s.end
+}
+
+type worker struct {
+	id         int
+	seg        *segment
+	mirror     *mirror
+	cancel     context.CancelFunc
+	connAt     time.Time
+	connBytes  atomic.Int64
+	lastBytes  int64
+	speed      float64
+	lastByteAt atomic.Int64
+	evicted    atomic.Bool
+	backoff    bool
+}
+
+type mirror struct {
+	orig      string
+	resolved  string
+	host      string
+	active    int
+	fails     int
+	deadUntil time.Time
+	bad       bool
+	badReason string
+	bytes     atomic.Int64
+	connSpeed float64
+}
+
+func (m *mirror) url() string {
+	if m.resolved != "" {
+		return m.resolved
+	}
+	return m.orig
+}
+
+type fetchErr struct {
+	status     int
+	msg        string
+	fatal      bool
+	throttle   bool
+	retryAfter time.Duration
+}
+
+func (e *fetchErr) Error() string { return e.msg }
+
+// Download is one transfer, driven by its own controller goroutine.
+type Download struct {
+	ID  string
+	mgr *Manager
+
+	mu       sync.Mutex
+	opts     Options
+	status   Status
+	errMsg   string
+	warn     string
+	size     int64
+	rangeOK  bool
+	probed   bool
+	filename string
+	dir      string
+	etag     string
+	lastMod  string
+	resolved string
+	segs     []*segment
+	workers  map[int]*worker
+	nextWID  int
+	mirrors  []*mirror
+	file     *os.File
+	eof      bool
+
+	ctx     context.Context
+	cancel  context.CancelFunc
+	runDone chan struct{}
+	wg      sync.WaitGroup
+	fatalCh chan error
+	limiter *Limiter
+
+	done atomic.Int64
+	recv atomic.Int64
+
+	// stats
+	speed      float64
+	lastRecv   int64
+	secRecv    int64
+	secAt      time.Time
+	history    []float64
+	peakConns  int
+	addedAt    time.Time
+	startedAt  time.Time
+	finishedAt time.Time
+	activeSecs float64
+	verify     string
+	ttfb       float64 // EWMA seconds
+	failStreak int
+	lastErr    string
+	lastDone   int64
+	evictions  int
+	steals     int
+
+	// adaptive concurrency
+	target      int
+	maxConns    int
+	phase       string // slowstart | probe | hold | fixed
+	winStart    time.Time
+	winRecv     int64
+	prevWin     float64
+	lastAdded   int
+	holdUntil   time.Time
+	throttledAt time.Time
+	bestSpeed   float64
+	bestTarget  int
+	learned     bool
+	lastEvict   time.Time
+
+	g        Greed
+	events   []Event
+	newConns int // connections opened since the last "opened" event
+
+	// BitTorrent
+	kind string
+	bt   btState
+
+	// source hunting
+	first       *http.Response // probe response reused as the first connection
+	firstCancel context.CancelFunc
+	foundSum    string
+	sumSrc      string
+	huntDone    chan struct{}
+	repairs     int
+	piecesOK    bool
+	focus       atomic.Int64 // streaming: byte offset the player wants next (-1 none)
+	dedupPath   string       // an identical file already on disk
+	extracted   string
+}
+
+// tryDedup finishes instantly when an identical file (same SHA-256) is already on disk.
+func (d *Download) tryDedup(src string) bool {
+	d.mu.Lock()
+	if d.file != nil {
+		d.file.Close()
+		d.file = nil
+	}
+	part, final := d.partPath(), d.finalPath()
+	d.mu.Unlock()
+	os.Remove(part)
+	if _, err := os.Stat(final); err == nil {
+		final = uniquePath(final, nil)
+	}
+	if err := copyFile(src, final); err != nil {
+		return false
+	}
+	d.mu.Lock()
+	d.filename = filepath.Base(final)
+	d.done.Store(d.size)
+	d.status, d.verify, d.finishedAt, d.speed = StatusDone, "ok", time.Now(), 0
+	d.segs = nil
+	d.eventLocked("done", "You already have an identical file (%s) — reused it instead of downloading %s", src, HumanBytes(float64(d.size)))
+	d.mu.Unlock()
+	d.mgr.markDirty()
+	d.mgr.notifyDone(d)
+	return true
+}
+
+func (d *Download) eventLocked(kind, format string, args ...any) {
+	d.events = append(d.events, Event{T: time.Now().UnixMilli(), K: kind, M: fmt.Sprintf(format, args...)})
+	if len(d.events) > 300 {
+		d.events = d.events[len(d.events)-200:]
+	}
+}
+
+func (d *Download) event(kind, format string, args ...any) {
+	d.mu.Lock()
+	d.eventLocked(kind, format, args...)
+	d.mu.Unlock()
+}
+
+func (d *Download) finalPath() string { return filepath.Join(d.dir, d.filename) }
+func (d *Download) partPath() string  { return d.finalPath() + partSuffix }
+
+// ---------- lifecycle ----------
+
+func (d *Download) start() {
+	d.mu.Lock()
+	if d.cancel != nil {
+		d.mu.Unlock()
+		return
+	}
+	d.ctx, d.cancel = context.WithCancel(context.Background())
+	d.runDone = make(chan struct{})
+	d.fatalCh = make(chan error, 1)
+	d.errMsg = ""
+	d.failStreak = 0
+	if d.probed {
+		d.status = StatusRunning
+	} else {
+		d.status = StatusProbing
+	}
+	d.mu.Unlock()
+	go d.run()
+}
+
+// stop halts the transfer and leaves it in status st (paused/queued).
+func (d *Download) stop(st Status) {
+	d.mu.Lock()
+	cancel, ch := d.cancel, d.runDone
+	d.mu.Unlock()
+	if cancel != nil {
+		cancel()
+		<-ch
+	}
+	d.mu.Lock()
+	if d.status != StatusDone && d.status != StatusError {
+		d.status = st
+	}
+	d.mu.Unlock()
+}
+
+func (d *Download) run() {
+	defer func() {
+		d.mu.Lock()
+		d.cancel = nil
+		if d.first != nil {
+			d.first.Body.Close()
+			d.firstCancel()
+			d.first = nil
+		}
+		d.mu.Unlock()
+		close(d.runDone)
+		d.mgr.onRunEnded()
+	}()
+	if d.isTorrent() {
+		d.runTorrent()
+		return
+	}
+	d.mu.Lock()
+	isZip := d.kind == "zip"
+	d.mu.Unlock()
+	if isZip {
+		d.runZip()
+		return
+	}
+	if err := d.prepare(); err != nil {
+		if d.ctx.Err() == nil {
+			d.event("error", "%s", err.Error())
+			d.setError(err.Error())
+		}
+		return
+	}
+	d.mu.Lock()
+	sum := d.opts.Checksum
+	if sum == "" {
+		sum = d.foundSum
+	}
+	size := d.size
+	d.mu.Unlock()
+	if p := d.mgr.findByHash(sum, size); p != "" && d.tryDedup(p) {
+		return
+	}
+	if d.loop() {
+		d.finalize()
+	}
+}
+
+func (d *Download) setError(msg string) {
+	d.mu.Lock()
+	d.status = StatusError
+	d.errMsg = msg
+	d.mu.Unlock()
+	d.mgr.markDirty()
+}
+
+// prepare probes the server (once), opens the file and lays out segments.
+func (d *Download) prepare() error {
+	d.mu.Lock()
+	probed := d.probed
+	d.mu.Unlock()
+	if !probed {
+		if err := d.probe(); err != nil {
+			return err
+		}
+	}
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if len(d.mirrors) == 0 {
+		for i, u := range d.opts.URLs {
+			m := &mirror{orig: u, host: hostOf(u)}
+			if i == 0 {
+				m.resolved = d.resolved
+			}
+			d.mirrors = append(d.mirrors, m)
+		}
+	}
+	if err := os.MkdirAll(d.dir, 0o755); err != nil {
+		return fmt.Errorf("cannot create folder: %w", err)
+	}
+	// Resume only if the part file on disk matches what we recorded.
+	fi, statErr := os.Stat(d.partPath())
+	partOK := statErr == nil && d.rangeOK && (d.size <= 0 || fi.Size() == d.size)
+	if !partOK {
+		d.segs = nil
+		d.done.Store(0)
+		if statErr == nil {
+			os.Remove(d.partPath())
+		}
+	} else if len(d.segs) == 0 && d.done.Load() > 0 && d.done.Load() < d.size {
+		d.done.Store(0) // lost piece map: start over
+	}
+	f, err := os.OpenFile(d.partPath(), os.O_RDWR|os.O_CREATE, 0o644)
+	if err != nil {
+		return fmt.Errorf("cannot open file: %w", err)
+	}
+	d.file = f
+	if d.size > 0 {
+		if fi, _ := f.Stat(); fi.Size() != d.size {
+			if err := f.Truncate(d.size); err != nil {
+				f.Close()
+				return fmt.Errorf("cannot allocate %s on disk: %w", HumanBytes(float64(d.size)), err)
+			}
+		}
+	}
+	d.g = d.mgr.greed()
+	maxC := d.opts.MaxConns
+	if maxC <= 0 {
+		maxC = d.mgr.Settings().MaxConns
+	}
+	if maxC <= 0 {
+		maxC = d.g.MaxConns
+	}
+	if !d.rangeOK {
+		maxC = 1
+	}
+	d.maxConns = maxC
+
+	if len(d.segs) == 0 && d.done.Load() == 0 {
+		switch {
+		case d.size == 0:
+		case !d.rangeOK:
+			end := d.size
+			if end < 0 {
+				end = unknownEnd
+			}
+			d.segs = []*segment{{start: 0, pos: 0, end: end}}
+		case d.opts.Static:
+			n := int64(maxC)
+			part := d.size / n
+			if part < d.g.MinSteal {
+				n = max(1, d.size/d.g.MinSteal)
+				part = d.size / n
+			}
+			for i := int64(0); i < n; i++ {
+				s, e := i*part, (i+1)*part
+				if i == n-1 {
+					e = d.size
+				}
+				d.segs = append(d.segs, &segment{start: s, pos: s, end: e})
+			}
+		case d.opts.Sequential:
+			chunk := int64(4 << 20)
+			for s := int64(0); s < d.size; s += chunk {
+				d.segs = append(d.segs, &segment{start: s, pos: s, end: min(s+chunk, d.size)})
+			}
+		default:
+			// Dynamic segmentation: one piece; new connections split the slowest piece.
+			d.segs = []*segment{{start: 0, pos: 0, end: d.size}}
+		}
+	}
+
+	// Concurrency plan.
+	init := d.opts.InitConns
+	if init <= 0 {
+		init = d.mgr.Settings().InitConns
+	}
+	if init <= 0 {
+		init = d.g.InitConns
+	}
+	d.phase = "slowstart"
+	if d.opts.InitConns <= 0 {
+		if p, ok := d.mgr.profile(hostOf(d.opts.URLs[0])); ok {
+			init = p.Conns
+			d.phase = "probe"
+			d.learned = true
+		}
+	}
+	if init <= 0 {
+		init = 8
+	}
+	resumed := d.done.Load() > 0
+	if d.opts.Static {
+		init = len(d.segs)
+		d.phase = "fixed"
+	}
+	if d.size >= 0 && d.size < 2*d.g.MinSteal {
+		init = 1
+	}
+	d.target = max(1, min(init, d.maxConns))
+	switch {
+	case !d.rangeOK:
+		d.eventLocked("info", "Server can't split this file — using one connection")
+	case d.opts.Static:
+		d.eventLocked("info", "Classic mode: %d fixed pieces, no re-splitting", d.target)
+	case d.learned:
+		d.eventLocked("learn", "Starting at %d connections — what worked best on %s last time", d.target, hostOf(d.opts.URLs[0]))
+	default:
+		d.eventLocked("ramp", "Starting with %d connections (%s mode, up to %d)", d.target, d.g.Name, d.maxConns)
+	}
+	if resumed && d.size > 0 {
+		d.eventLocked("info", "Resuming: %s of %s already on disk", HumanBytes(float64(d.done.Load())), HumanBytes(float64(d.size)))
+	}
+	d.status = StatusRunning
+	d.startedAt = time.Now()
+	d.winStart = time.Now()
+	d.winRecv = d.recv.Load()
+	d.prevWin = 0
+	d.secAt = time.Now()
+	d.secRecv = d.recv.Load()
+	d.lastRecv = d.recv.Load()
+	d.limiter = NewLimiter(d.opts.RateLimit)
+	return nil
+}
+
+func (d *Download) probe() error {
+	d.mu.Lock()
+	u := d.opts.URLs[0]
+	d.mu.Unlock()
+	set := d.mgr.Settings()
+	if set.Hunt && d.mgr.greed().SpreadIPs {
+		go func() {
+			ctx, cancel := context.WithTimeout(d.ctx, 6*time.Second)
+			defer cancel()
+			host := hostOf(u)
+			if n, by := d.mgr.spread.HuntEdges(ctx, d.mgr.client, host); n > 1 {
+				var parts []string
+				for _, src := range []string{"system DNS", "Cloudflare", "Google"} {
+					if by[src] > 0 {
+						parts = append(parts, fmt.Sprintf("%s %d", src, by[src]))
+					}
+				}
+				d.event("spread", "Edge hunt: %s has %d server addresses (%s) — new connections go to whichever is fastest", host, n, strings.Join(parts, ", "))
+			}
+		}()
+	}
+	ctx, cancel := context.WithCancel(d.ctx)
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, u, nil)
+	if err != nil {
+		cancel()
+		return fmt.Errorf("invalid URL: %w", err)
+	}
+	d.applyHeaders(req)
+	// Open-ended range: the probe doubles as the first connection (saves a round trip).
+	req.Header.Set("Range", "bytes=0-")
+	req.Header.Set("Want-Repr-Digest", "sha-512=3, sha-256=10")
+	req.Header.Set("Want-Digest", "SHA-256;q=1, SHA-512;q=0.5, MD5;q=0.1")
+	timer := time.AfterFunc(45*time.Second, cancel)
+	t0 := time.Now()
+	resp, err := d.mgr.client.Do(req)
+	timer.Stop()
+	if err != nil {
+		cancel()
+		return fmt.Errorf("could not reach server: %s", cleanNetErr(err))
+	}
+	keep := false
+	defer func() {
+		if !keep {
+			resp.Body.Close()
+			cancel()
+		}
+	}()
+
+	size, rangeOK := int64(-1), false
+	switch {
+	case resp.StatusCode == http.StatusPartialContent:
+		if st, _, total, ok := parseContentRange(resp.Header.Get("Content-Range")); ok && total >= 0 && st == 0 {
+			size, rangeOK = total, true
+			keep = true
+		}
+	case resp.StatusCode == http.StatusOK:
+		size = resp.ContentLength
+		keep = true
+	case resp.StatusCode == http.StatusRequestedRangeNotSatisfiable:
+		if _, _, total, ok := parseContentRange(resp.Header.Get("Content-Range")); ok && total == 0 {
+			size = 0
+		}
+		if size != 0 {
+			return errors.New(friendlyStatus(resp.StatusCode))
+		}
+	default:
+		return errors.New(friendlyStatus(resp.StatusCode))
+	}
+
+	final := resp.Request.URL.String()
+	d.mu.Lock()
+	needName, dir, want := d.filename == "", d.dir, d.opts.Filename
+	d.mu.Unlock()
+	var fn string
+	if needName {
+		if want == "" {
+			want = filenameFrom(resp, final, u)
+		}
+		fn = filepath.Base(uniquePath(filepath.Join(dir, sanitizeFilename(want)), d.mgr.pathTakenBy(d)))
+	}
+	sum, src := digestFromHeaders(resp.Header, resp.StatusCode == 200)
+	links := parseLinks(resp.Header, resp.Request.URL)
+
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	d.size, d.rangeOK = size, rangeOK
+	d.etag = resp.Header.Get("ETag")
+	d.lastMod = resp.Header.Get("Last-Modified")
+	if final != u {
+		d.resolved = final
+	}
+	if needName {
+		d.filename = fn
+	}
+	d.probed = true
+	if keep {
+		d.first, d.firstCancel = resp, cancel
+	}
+	d.ttfb = time.Since(t0).Seconds()
+	if !rangeOK {
+		d.warn = "server does not support resuming or splitting — using a single connection"
+	}
+	if final != u {
+		d.eventLocked("info", "Redirected to %s", hostOf(final))
+	}
+	if rangeOK {
+		d.eventLocked("info", "Server supports byte ranges: %s, resumable — first bytes already flowing (%.0f ms)", HumanBytes(float64(size)), d.ttfb*1000)
+	} else if size >= 0 {
+		d.eventLocked("info", "Server sends %s in one stream (no ranges)", HumanBytes(float64(size)))
+	} else {
+		d.eventLocked("info", "Server didn't say how big the file is — streaming until it ends")
+	}
+	if d.opts.Checksum == "" && sum != "" {
+		d.foundSum, d.sumSrc = sum, src
+		d.eventLocked("hash", "Found a %s checksum in %s — the file will be verified automatically", strings.ToUpper(strings.SplitN(sum, ":", 2)[0]), src)
+	}
+	if len(links.mirrors) > 0 && rangeOK {
+		have := map[string]bool{}
+		for _, x := range d.opts.URLs {
+			have[x] = true
+		}
+		added := 0
+		for _, m := range links.mirrors {
+			if !have[m] && len(d.opts.URLs) < 12 {
+				d.opts.URLs = append(d.opts.URLs, m)
+				have[m] = true
+				added++
+			}
+		}
+		if added > 0 {
+			d.eventLocked("mirror", "Server advertised %d mirror%s (Metalink/HTTP) — downloading from all of them at once", added, plural(added))
+		}
+	}
+	if links.torrent != "" {
+		d.eventLocked("info", "This file is also published as a torrent: %s", links.torrent)
+	}
+	d.huntDone = make(chan struct{})
+	if d.opts.Checksum == "" && d.foundSum == "" && set.Hunt && size > 1<<20 {
+		go func(url, name, ua string, done chan struct{}) {
+			defer close(done)
+			ctx, cancel := context.WithTimeout(d.ctx, 12*time.Second)
+			defer cancel()
+			if sum, src := huntChecksum(ctx, d.mgr.client, url, name, ua); sum != "" {
+				d.mu.Lock()
+				d.foundSum, d.sumSrc = sum, src
+				d.eventLocked("hash", "Found this file's %s in %s — it will be verified when done", strings.ToUpper(strings.SplitN(sum, ":", 2)[0]), src)
+				size := d.size
+				d.mu.Unlock()
+				if p := d.mgr.findByHash(sum, size); p != "" {
+					d.mu.Lock()
+					d.dedupPath = p
+					d.mu.Unlock()
+				}
+				d.mgr.markDirty()
+			}
+		}(final, d.filename, set.UserAgent, d.huntDone)
+	} else {
+		close(d.huntDone)
+	}
+	d.mgr.markDirty()
+	return nil
+}
+
+func (d *Download) applyHeaders(req *http.Request) {
+	ua := d.mgr.Settings().UserAgent
+	if ua != "" {
+		req.Header.Set("User-Agent", ua)
+	}
+	for k, v := range d.opts.Headers {
+		req.Header.Set(k, v)
+	}
+	req.Header.Set("Accept-Encoding", "identity")
+}
+
+// loop is the controller. Returns true when the file is complete.
+func (d *Download) loop() bool {
+	t := time.NewTicker(tick)
+	defer t.Stop()
+	lastSave := time.Now()
+	last := time.Now()
+	d.control(last, tick.Seconds()) // open the first connections immediately
+	for {
+		select {
+		case <-d.ctx.Done():
+			d.wg.Wait()
+			d.closeFile()
+			d.mgr.markDirty()
+			return false
+		case err := <-d.fatalCh:
+			d.cancel()
+			d.wg.Wait()
+			d.closeFile()
+			d.setError(err.Error())
+			return false
+		case now := <-t.C:
+			d.mu.Lock()
+			dup := d.dedupPath
+			d.dedupPath = ""
+			d.mu.Unlock()
+			if dup != "" {
+				d.cancel()
+				d.wg.Wait()
+				if d.tryDedup(dup) {
+					return false
+				}
+			}
+			dt := now.Sub(last).Seconds()
+			last = now
+			d.control(now, dt)
+			if d.complete() {
+				if d.needsRepair() {
+					continue
+				}
+				d.cancel()
+				d.wg.Wait()
+				return true
+			}
+			if now.Sub(lastSave) > 2*time.Second {
+				lastSave = now
+				d.mgr.markDirty()
+			}
+		}
+	}
+}
+
+func (d *Download) complete() bool {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if d.size == 0 {
+		return true
+	}
+	if d.eof {
+		return true
+	}
+	if d.size < 0 {
+		return false
+	}
+	for _, s := range d.segs {
+		if p, e := s.bounds(); p < e {
+			return false
+		}
+	}
+	return true
+}
+
+// needsRepair checks per-piece hashes (from a Metalink) and re-queues only the
+// corrupted pieces instead of failing the whole download.
+func (d *Download) needsRepair() bool {
+	d.mu.Lock()
+	ph, f, size, ok := d.opts.Pieces, d.file, d.size, d.piecesOK
+	d.mu.Unlock()
+	if ph == nil || ok || f == nil || size <= 0 {
+		return false
+	}
+	bad := badPieces(f, size, ph)
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if len(bad) == 0 {
+		d.piecesOK = true
+		d.eventLocked("hash", "All %d pieces match their %s hashes", len(ph.Hashes), strings.ToUpper(ph.Type))
+		return false
+	}
+	d.repairs++
+	if d.repairs > 4 {
+		d.piecesOK = true // give up repairing; the whole-file check will report it
+		return false
+	}
+	var n int64
+	for _, r := range bad {
+		d.segs = append(d.segs, &segment{start: r[0], pos: r[0], end: r[1]})
+		n += r[1] - r[0]
+	}
+	sort.Slice(d.segs, func(i, j int) bool { return d.segs[i].start < d.segs[j].start })
+	d.done.Add(-n)
+	d.eventLocked("hash", "Self-repair: %d corrupted piece%s (%s) found — re-downloading just those, not the whole file", len(bad), plural(len(bad)), HumanBytes(float64(n)))
+	return true
+}
+
+func (d *Download) closeFile() {
+	d.mu.Lock()
+	if d.file != nil {
+		d.file.Close()
+		d.file = nil
+	}
+	d.mu.Unlock()
+}
+
+// control runs every tick: measures, evicts slow/stalled connections,
+// adapts the connection count, and spawns workers.
+func (d *Download) control(now time.Time, dt float64) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+
+	recv := d.recv.Load()
+	inst := float64(recv-d.lastRecv) / dt
+	d.lastRecv = recv
+	d.speed = ewma(d.speed, inst, 0.2)
+	if now.Sub(d.secAt) >= time.Second {
+		v := float64(recv-d.secRecv) / now.Sub(d.secAt).Seconds()
+		d.history = append(d.history, v)
+		if len(d.history) > 90 {
+			d.history = d.history[len(d.history)-90:]
+		}
+		d.secRecv, d.secAt = recv, now
+	}
+	d.activeSecs += dt
+	if done := d.done.Load(); done != d.lastDone {
+		d.lastDone = done
+		d.failStreak = 0
+	}
+
+	// Per-connection speeds and mirror speeds.
+	mirrorSum := map[*mirror]float64{}
+	mirrorN := map[*mirror]int{}
+	active := 0
+	for _, w := range d.workers {
+		b := w.connBytes.Load()
+		w.speed = ewma(w.speed, float64(b-w.lastBytes)/dt, 0.3)
+		w.lastBytes = b
+		if w.seg != nil && w.cancel != nil {
+			active++
+			mirrorSum[w.mirror] += w.speed
+			mirrorN[w.mirror]++
+		}
+	}
+	for m, s := range mirrorSum {
+		m.connSpeed = ewma(m.connSpeed, s/float64(mirrorN[m]), 0.3)
+	}
+	if active > d.peakConns {
+		d.peakConns = active
+	}
+
+	// Stalled connections: reconnect.
+	for _, w := range d.workers {
+		if w.cancel != nil && !w.backoff && now.Sub(w.connAt) > d.g.Stall &&
+			now.Sub(time.Unix(0, w.lastByteAt.Load())) > d.g.Stall {
+			w.evicted.Store(true)
+			w.cancel()
+			d.eventLocked("evict", "Connection #%d went silent for %.0fs — reconnecting", w.id, d.g.Stall.Seconds())
+		}
+	}
+
+	if !d.opts.Static && d.rangeOK {
+		d.evictSlowLocked(now)
+		d.adaptLocked(now, active)
+	}
+
+	// Prune finished, unowned pieces.
+	kept := d.segs[:0]
+	for _, s := range d.segs {
+		if p, e := s.bounds(); p < e || s.w != nil {
+			kept = append(kept, s)
+		}
+	}
+	for i := len(kept); i < len(d.segs); i++ {
+		d.segs[i] = nil
+	}
+	d.segs = kept
+
+	// Spawn workers up to target, each with work already assigned.
+	for len(d.workers) < d.target {
+		w := &worker{id: d.nextWID}
+		seg := d.assignLocked(w)
+		if seg == nil {
+			break
+		}
+		d.nextWID++
+		d.workers[w.id] = w
+		d.wg.Add(1)
+		d.newConns++
+		go d.runWorker(w, seg)
+	}
+	if _, needs := d.focusSegLocked(); needs && d.rangeOK && len(d.workers) < d.maxConns+2 {
+		w := &worker{id: d.nextWID}
+		if seg := d.assignLocked(w); seg != nil {
+			d.nextWID++
+			d.workers[w.id] = w
+			d.wg.Add(1)
+			go d.runWorker(w, seg)
+		}
+	}
+	if d.newConns > 0 && (d.newConns >= 4 || len(d.workers) <= 4) {
+		d.eventLocked("split", "Opened %d connection%s, each taking a slice of the slowest remaining piece", d.newConns, plural(d.newConns))
+		d.newConns = 0
+	}
+}
+
+func plural(n int) string {
+	if n == 1 {
+		return ""
+	}
+	return "s"
+}
+
+func ewma(prev, cur, a float64) float64 {
+	if prev == 0 {
+		return cur
+	}
+	return prev*(1-a) + cur*a
+}
+
+// adaptLocked probes for the best connection count, like TCP slow start + AIMD:
+// double while throughput grows >15%, then add 2 at a time while it grows >5%,
+// roll back additions that don't pay off, and hold (re-probing periodically).
+func (d *Download) adaptLocked(now time.Time, active int) {
+	// Evaluation window scales with latency: long enough for new TCP streams
+	// to leave slow start, short enough to ramp quickly on low-latency links.
+	window := math.Min(math.Max(10*d.ttfb, 1.2), 6)
+	el := now.Sub(d.winStart).Seconds()
+	if el < window {
+		return
+	}
+	cur := float64(d.recv.Load()-d.winRecv) / el
+	prev := d.prevWin
+	d.winStart, d.winRecv, d.prevWin = now, d.recv.Load(), cur
+	if cur > d.bestSpeed*1.02 {
+		d.bestSpeed, d.bestTarget = cur, d.target
+	}
+	// Only grow when every slot actually has work (otherwise we are in the tail).
+	saturated := active >= d.target
+	if !d.throttledAt.IsZero() && now.Sub(d.throttledAt) < 30*time.Second {
+		return
+	}
+	gain := 0.0
+	if prev > 0 {
+		gain = cur/prev - 1
+	}
+	g := d.g
+	grow := func(n int) bool {
+		n = min(n, d.maxConns-d.target)
+		if n > 0 && saturated {
+			d.target += n
+			d.lastAdded = n
+			return true
+		}
+		d.lastAdded = 0
+		return false
+	}
+	mb := cur / (1 << 20)
+	switch d.phase {
+	case "slowstart":
+		if prev == 0 || gain > g.SlowGain {
+			before := d.target
+			if grow(d.target) {
+				if prev == 0 {
+					d.eventLocked("ramp", "%.1f MB/s with %d connections — doubling to %d", mb, before, d.target)
+				} else {
+					d.eventLocked("ramp", "Speed +%.0f%% (%.1f MB/s) — doubling to %d connections", gain*100, mb, d.target)
+				}
+			}
+		} else {
+			d.phase = "probe"
+			if gain < g.ProbeGain && d.lastAdded > 0 {
+				d.target = max(1, d.target-d.lastAdded/2)
+				d.lastAdded = 0
+				d.phase, d.holdUntil = "hold", now.Add(15*time.Second)
+				d.eventLocked("ramp", "More connections stopped helping (%+.0f%%) — settling at %d", gain*100, d.target)
+			} else if grow(max(2, d.target/8)) {
+				d.eventLocked("ramp", "Speed +%.0f%% — fine-tuning upward to %d connections", gain*100, d.target)
+			}
+		}
+	case "probe":
+		switch {
+		case prev == 0 || gain > g.ProbeGain:
+			if grow(max(2, d.target/8)) {
+				d.eventLocked("ramp", "Speed +%.0f%% (%.1f MB/s) — trying %d connections", gain*100, mb, d.target)
+			}
+		case gain < g.Rollback && d.lastAdded > 0:
+			d.target = max(1, d.target-d.lastAdded)
+			d.lastAdded = 0
+			d.phase, d.holdUntil = "hold", now.Add(20*time.Second)
+			d.eventLocked("ramp", "Speed fell %.0f%% — rolling back to %d connections", -gain*100, d.target)
+		default:
+			d.lastAdded = 0
+			d.phase, d.holdUntil = "hold", now.Add(20*time.Second)
+			d.eventLocked("ramp", "Holding at %d connections (%.1f MB/s) — will re-test in 20s", d.target, mb)
+		}
+	case "hold":
+		if now.After(d.holdUntil) {
+			d.phase = "probe"
+			if grow(2) {
+				d.eventLocked("ramp", "Re-testing: trying %d connections", d.target)
+			}
+		}
+	}
+}
+
+// evictSlowLocked restarts a connection running far below its peers: a fresh
+// connection often lands on a better route / CDN node or a faster mirror.
+func (d *Download) evictSlowLocked(now time.Time) {
+	if now.Sub(d.lastEvict) < 3*time.Second {
+		return
+	}
+	var speeds []float64
+	var cands []*worker
+	for _, w := range d.workers {
+		if w.seg != nil && w.cancel != nil && !w.backoff && now.Sub(w.connAt) > 4*time.Second {
+			speeds = append(speeds, w.speed)
+			cands = append(cands, w)
+		}
+	}
+	if len(speeds) < 3 {
+		return
+	}
+	sort.Float64s(speeds)
+	med := speeds[len(speeds)/2]
+	var worst *worker
+	for _, w := range cands {
+		if w.speed < d.g.EvictRatio*med && (worst == nil || w.speed < worst.speed) {
+			p, e := w.seg.bounds()
+			if float64(e-p)/math.Max(w.speed, 1) > 4 {
+				worst = w
+			}
+		}
+	}
+	if worst != nil {
+		worst.evicted.Store(true)
+		worst.cancel()
+		d.lastEvict = now
+		d.evictions++
+		d.eventLocked("evict", "Replaced slow connection #%d (%s/s vs %s/s median) — a fresh one may get a better route", worst.id, HumanBytes(worst.speed), HumanBytes(med))
+	}
+}
+
+// ---------- scheduling ----------
+
+// assignLocked gives w a piece of the file: an unowned piece if any, otherwise it
+// steals the tail of the piece that will take longest to finish.
+func (d *Download) assignLocked(w *worker) *segment {
+	// Streaming: a player is waiting on the focus byte — serve it first.
+	if fs, needs := d.focusSegLocked(); needs && d.rangeOK {
+		f := d.focus.Load()
+		if fs.w == nil {
+			fs.mu.Lock()
+			if fs.pos < f && f-fs.pos > 256<<10 {
+				// leave the bytes before the focus for later, start right at it
+				ns := &segment{start: f, pos: f, end: fs.end}
+				fs.end = f
+				fs.mu.Unlock()
+				d.insertSegLocked(ns)
+				ns.w, w.seg = w, ns
+				return ns
+			}
+			fs.mu.Unlock()
+			fs.w, w.seg = w, fs
+			return fs
+		}
+		fs.mu.Lock()
+		if f > fs.pos && fs.end-f > 64<<10 {
+			ns := &segment{start: f, pos: f, end: fs.end, w: w}
+			fs.end = f
+			fs.mu.Unlock()
+			d.insertSegLocked(ns)
+			w.seg = ns
+			d.steals++
+			return ns
+		}
+		fs.mu.Unlock()
+	}
+	for _, s := range d.segs { // sorted by start → in-order preference
+		if s.w != nil {
+			continue
+		}
+		if p, e := s.bounds(); p < e {
+			s.w, w.seg = w, s
+			return s
+		}
+	}
+	if d.opts.Static || !d.rangeOK || d.size <= 0 {
+		return nil
+	}
+	victim, split := d.pickVictimLocked()
+	if victim == nil {
+		return nil
+	}
+	victim.mu.Lock()
+	if split <= victim.pos || split >= victim.end-d.g.MinSteal/2 {
+		victim.mu.Unlock()
+		return nil
+	}
+	ns := &segment{start: split, pos: split, end: victim.end, w: w}
+	oldEnd := victim.end
+	victim.end = split
+	vpos := victim.pos
+	victim.mu.Unlock()
+	if v := victim.w; v != nil && v.speed > 0 && time.Since(v.connAt) > 2*time.Second {
+		eta := float64(oldEnd-vpos) / v.speed
+		d.eventLocked("split", "#%d was %.0fs from done — new connection takes %s of its piece", v.id, eta, HumanBytes(float64(oldEnd-split)))
+	}
+	d.insertSegLocked(ns)
+	w.seg = ns
+	d.steals++
+	return ns
+}
+
+func (d *Download) insertSegLocked(ns *segment) {
+	i := sort.Search(len(d.segs), func(i int) bool { return d.segs[i].start > ns.start })
+	d.segs = append(d.segs, nil)
+	copy(d.segs[i+1:], d.segs[i:])
+	d.segs[i] = ns
+}
+
+func (d *Download) avgConnSpeedLocked() float64 {
+	sum, n := 0.0, 0
+	for _, w := range d.workers {
+		if w.seg != nil && w.speed > 0 {
+			sum += w.speed
+			n++
+		}
+	}
+	if n == 0 {
+		return 0
+	}
+	return sum / float64(n)
+}
+
+// pickVictimLocked chooses the piece with the largest time-to-finish and the split
+// point at which victim and newcomer are expected to finish together.
+func (d *Download) pickVictimLocked() (*segment, int64) {
+	avg := d.avgConnSpeedLocked()
+	setup := math.Max(d.ttfb, 0.15)
+	var best *segment
+	var bestETA float64
+	var bestPos, bestRem int64
+	var bestV float64
+	now := time.Now()
+	for _, s := range d.segs {
+		if s.w == nil {
+			continue
+		}
+		p, e := s.bounds()
+		rem := e - p
+		if rem < 2*d.g.MinSteal {
+			continue
+		}
+		v := s.w.speed
+		if now.Sub(s.w.connAt) < 700*time.Millisecond || s.w.cancel == nil {
+			v = 0 // not measured yet
+		}
+		var eta float64
+		switch {
+		case v > 0:
+			eta = float64(rem) / v
+		case avg > 0:
+			eta = float64(rem) / avg
+		default:
+			eta = float64(rem) // unknown speeds: prefer the largest piece
+		}
+		if best == nil || eta > bestETA {
+			best, bestETA, bestPos, bestRem, bestV = s, eta, p, rem, v
+		}
+	}
+	if best == nil {
+		return nil, 0
+	}
+	// A new connection costs ~2 round-trips of setup; skip if not worth it.
+	if avg > 0 && bestETA < 2*setup+0.5 {
+		return nil, 0
+	}
+	frac := 0.5
+	ns := avg
+	if bestV > 0 && ns > 0 {
+		// victim keeps x bytes: x/v = (rem-x)/ns + setup
+		x := bestV * (float64(bestRem)/ns + setup) / (1 + bestV/ns)
+		frac = math.Min(0.9, math.Max(0.1, x/float64(bestRem)))
+	}
+	split := bestPos + int64(frac*float64(bestRem))
+	split = (split + alignTo - 1) / alignTo * alignTo
+	if split-bestPos < d.g.MinSteal/2 || bestPos+bestRem-split < d.g.MinSteal {
+		return nil, 0
+	}
+	return best, split
+}
+
+// pickMirrorLocked prefers the source with the best expected per-connection speed
+// given how many connections already use it.
+func (d *Download) pickMirrorLocked(now time.Time) *mirror {
+	var best *mirror
+	bestScore := -1.0
+	avg := 0.0
+	for _, m := range d.mirrors {
+		avg = math.Max(avg, m.connSpeed)
+	}
+	for _, m := range d.mirrors {
+		if m.bad || now.Before(m.deadUntil) {
+			continue
+		}
+		sp := m.connSpeed
+		if sp == 0 {
+			sp = math.Max(avg, 1) * 1.1 // untried mirrors get a chance
+		}
+		score := sp / float64(m.active+1)
+		if score > bestScore {
+			best, bestScore = m, score
+		}
+	}
+	if best == nil { // everything cooling down: take the one that recovers first
+		for _, m := range d.mirrors {
+			if !m.bad && (best == nil || m.deadUntil.Before(best.deadUntil)) {
+				best = m
+			}
+		}
+	}
+	return best
+}
+
+// ---------- workers ----------
+
+func (d *Download) runWorker(w *worker, seg *segment) {
+	defer d.wg.Done()
+	failures := 0
+	for {
+		if d.ctx.Err() != nil {
+			d.dropWorker(w, seg)
+			return
+		}
+		if seg == nil {
+			d.mu.Lock()
+			if len(d.workers) > d.target {
+				delete(d.workers, w.id)
+				d.mu.Unlock()
+				return
+			}
+			seg = d.assignLocked(w)
+			if seg == nil {
+				delete(d.workers, w.id)
+				d.mu.Unlock()
+				return
+			}
+			d.mu.Unlock()
+		}
+		d.mu.Lock()
+		m := d.pickMirrorLocked(time.Now())
+		if m == nil {
+			d.mu.Unlock()
+			d.dropWorker(w, seg)
+			d.sendFatal(errors.New("all download sources failed: " + d.lastErrSafe()))
+			return
+		}
+		cctx, cancel := context.WithCancel(d.ctx)
+		w.mirror, w.cancel, w.connAt = m, cancel, time.Now()
+		w.connBytes.Store(0)
+		w.lastBytes, w.speed, w.backoff = 0, 0, false
+		w.lastByteAt.Store(time.Now().UnixNano())
+		m.active++
+		src := m.url()
+		d.mu.Unlock()
+
+		err := d.fetch(cctx, w, seg, m, src)
+		cancel()
+
+		d.mu.Lock()
+		m.active--
+		w.cancel = nil
+		seg.w, w.seg = nil, nil
+		seg = nil
+		evicted := w.evicted.Swap(false)
+		var fe *fetchErr
+		if err == nil {
+			m.fails = 0
+			failures = 0
+			d.mu.Unlock()
+			continue
+		}
+		if d.ctx.Err() != nil {
+			d.mu.Unlock()
+			continue
+		}
+		if evicted {
+			d.mu.Unlock()
+			continue // slow or stalled: reconnect immediately
+		}
+		if !errors.As(err, &fe) {
+			fe = &fetchErr{msg: cleanNetErr(err)}
+		}
+		d.lastErr = fe.msg
+		if fe.fatal {
+			d.mu.Unlock()
+			d.dropWorker(w, nil)
+			d.sendFatal(fe)
+			return
+		}
+		failures++
+		d.failStreak++
+		m.fails++
+		if fe.throttle {
+			if time.Since(d.throttledAt) > 2*time.Second {
+				// The server limits connections: settle just below the current count.
+				act := 0
+				for _, x := range d.workers {
+					if x.cancel != nil {
+						act++
+					}
+				}
+				d.target = max(1, act)
+				d.maxConns = d.target
+				d.phase = "hold"
+				d.holdUntil = time.Now().Add(time.Minute)
+				d.eventLocked("throttle", "Server refused more connections (%d) — capping at %d", fe.status, d.target)
+			}
+			d.throttledAt = time.Now()
+		} else if m.fails >= 3 {
+			m.deadUntil = time.Now().Add(min(time.Duration(5<<min(m.fails-3, 4))*time.Second, 60*time.Second))
+			if len(d.mirrors) > 1 {
+				d.eventLocked("mirror", "Source %s keeps failing (%s) — resting it for %s", m.host, fe.msg, time.Until(m.deadUntil).Round(time.Second))
+			}
+		}
+		if failures == 1 || failures%5 == 0 {
+			d.eventLocked("error", "Connection #%d: %s — retrying", w.id, fe.msg)
+		}
+		if fe.status == 401 || fe.status == 403 || fe.status == 410 {
+			m.resolved = "" // signed redirect may have expired: re-resolve
+		}
+		streak := d.failStreak
+		w.backoff = true
+		d.mu.Unlock()
+
+		if streak > 40 {
+			d.dropWorker(w, nil)
+			d.sendFatal(fmt.Errorf("too many failures: %s", fe.msg))
+			return
+		}
+		wait := time.Duration(math.Min(float64(400*time.Millisecond)*math.Pow(2, float64(failures-1)), float64(20*time.Second)))
+		wait += time.Duration(rand.Int64N(int64(300 * time.Millisecond)))
+		if fe.retryAfter > wait {
+			wait = min(fe.retryAfter, 2*time.Minute)
+		}
+		select {
+		case <-d.ctx.Done():
+		case <-time.After(wait):
+		}
+		// Too many workers after a throttle? exit instead of retrying.
+		d.mu.Lock()
+		w.backoff = false
+		d.mu.Unlock()
+	}
+}
+
+func (d *Download) lastErrSafe() string {
+	if d.lastErr == "" {
+		return "unknown error"
+	}
+	return d.lastErr
+}
+
+func (d *Download) dropWorker(w *worker, seg *segment) {
+	d.mu.Lock()
+	if seg != nil && seg.w == w {
+		seg.w = nil
+	}
+	w.seg = nil
+	delete(d.workers, w.id)
+	d.mu.Unlock()
+}
+
+func (d *Download) sendFatal(err error) {
+	select {
+	case d.fatalCh <- err:
+	default:
+	}
+}
+
+var bufPool = sync.Pool{New: func() any { b := make([]byte, readBufSize); return &b }}
+
+// fetch downloads [pos,end) of seg from m, writing straight to its file offset.
+// end may shrink while running (another connection stole the tail).
+func (d *Download) fetch(ctx context.Context, w *worker, s *segment, m *mirror, src string) error {
+	pos, end := s.bounds()
+	if pos >= end {
+		return nil
+	}
+	d.mu.Lock()
+	rangeOK, size, etag, lastMod := d.rangeOK, d.size, d.etag, d.lastMod
+	first, firstCancel := d.first, d.firstCancel
+	if first != nil && pos == 0 && m == d.mirrors[0] {
+		d.first = nil
+	} else {
+		first = nil
+	}
+	d.mu.Unlock()
+	if first != nil {
+		defer firstCancel()
+		defer first.Body.Close()
+		stop := context.AfterFunc(ctx, func() { first.Body.Close() })
+		defer stop()
+		return d.readBody(ctx, w, s, m, first, end, rangeOK, size)
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, src, nil)
+	if err != nil {
+		return &fetchErr{msg: err.Error(), fatal: true}
+	}
+	d.applyHeaders(req)
+	if rangeOK {
+		if end == unknownEnd {
+			req.Header.Set("Range", fmt.Sprintf("bytes=%d-", pos))
+		} else {
+			req.Header.Set("Range", fmt.Sprintf("bytes=%d-%d", pos, end-1))
+		}
+		if etag != "" && !strings.HasPrefix(etag, "W/") {
+			req.Header.Set("If-Range", etag)
+		} else if lastMod != "" {
+			req.Header.Set("If-Range", lastMod)
+		}
+	}
+	t0 := time.Now()
+	resp, err := d.mgr.client.Do(req)
+	if err != nil {
+		return &fetchErr{msg: cleanNetErr(err)}
+	}
+	defer resp.Body.Close()
+	ttfb := time.Since(t0).Seconds()
+	d.mu.Lock()
+	d.ttfb = ewma(d.ttfb, ttfb, 0.2)
+	d.mu.Unlock()
+
+	primary := m == d.mirrors[0]
+	switch resp.StatusCode {
+	case http.StatusPartialContent:
+		st, _, total, ok := parseContentRange(resp.Header.Get("Content-Range"))
+		if !ok || st != pos {
+			return &fetchErr{msg: "server sent the wrong byte range"}
+		}
+		if size > 0 && total > 0 && total != size {
+			d.mu.Lock()
+			if !m.bad {
+				d.eventLocked("mirror", "Dropped %s: it serves a different file (size mismatch)", m.host)
+			}
+			m.bad, m.badReason = true, "different file size"
+			d.mu.Unlock()
+			return &fetchErr{msg: "mirror has a different file (size mismatch)"}
+		}
+	case http.StatusOK:
+		if rangeOK && pos != 0 {
+			if primary && req.Header.Get("If-Range") != "" {
+				return &fetchErr{msg: "the file changed on the server since this download started — restart it from scratch", fatal: true}
+			}
+			d.mu.Lock()
+			m.bad, m.badReason = true, "no range support"
+			d.mu.Unlock()
+			return &fetchErr{msg: "mirror ignored the byte range"}
+		}
+	case http.StatusTooManyRequests, http.StatusServiceUnavailable:
+		return &fetchErr{status: resp.StatusCode, msg: friendlyStatus(resp.StatusCode), throttle: true, retryAfter: parseRetryAfter(resp.Header)}
+	default:
+		return &fetchErr{status: resp.StatusCode, msg: friendlyStatus(resp.StatusCode)}
+	}
+	return d.readBody(ctx, w, s, m, resp, end, rangeOK, size)
+}
+
+// readBody streams a response into segment s, stopping wherever s now ends.
+func (d *Download) readBody(ctx context.Context, w *worker, s *segment, m *mirror, resp *http.Response, end int64, rangeOK bool, size int64) error {
+	_, _ = rangeOK, size
+
+	bp := bufPool.Get().(*[]byte)
+	defer bufPool.Put(bp)
+	buf := *bp
+	fill := 0
+	lastFlush := time.Now()
+
+	flush := func() (bool, error) {
+		s.mu.Lock()
+		p, e := s.pos, s.end
+		k := int64(fill)
+		stop := false
+		if p+k >= e {
+			k, stop = e-p, true
+		}
+		if k > 0 {
+			if _, werr := d.file.WriteAt(buf[:k], p); werr != nil {
+				s.mu.Unlock()
+				return true, &fetchErr{msg: "disk write failed: " + werr.Error(), fatal: true}
+			}
+			s.pos = p + k
+		}
+		s.mu.Unlock()
+		fill = 0
+		lastFlush = time.Now()
+		if k > 0 {
+			d.done.Add(k)
+			d.recv.Add(k)
+			w.connBytes.Add(k)
+			m.bytes.Add(k)
+			if err := d.limiter.Wait(ctx, k); err != nil {
+				return true, err
+			}
+			if err := d.mgr.limiter.Wait(ctx, k); err != nil {
+				return true, err
+			}
+		}
+		return stop, nil
+	}
+
+	for {
+		n, rerr := resp.Body.Read(buf[fill:])
+		if n > 0 {
+			fill += n
+			w.lastByteAt.Store(time.Now().UnixNano())
+		}
+		if fill > 0 && (fill >= flushAt || rerr != nil || time.Since(lastFlush) > 100*time.Millisecond) {
+			stop, ferr := flush()
+			if ferr != nil {
+				return ferr
+			}
+			if stop {
+				return nil
+			}
+		}
+		if rerr != nil {
+			if rerr == io.EOF {
+				if end == unknownEnd {
+					p, _ := s.bounds()
+					d.mu.Lock()
+					s.mu.Lock()
+					s.end = p
+					s.mu.Unlock()
+					d.size = p
+					d.eof = true
+					d.mu.Unlock()
+					return nil
+				}
+				if p, e := s.bounds(); p >= e {
+					return nil
+				}
+				return &fetchErr{msg: "connection closed early"}
+			}
+			return &fetchErr{msg: cleanNetErr(rerr)}
+		}
+	}
+}
+
+func cleanNetErr(err error) string {
+	s := err.Error()
+	if i := strings.LastIndex(s, ": "); i > 0 && strings.Contains(s, "Get \"") {
+		s = s[i+2:]
+	}
+	return s
+}
+
+// ---------- completion ----------
+
+func (d *Download) finalize() {
+	d.mu.Lock()
+	f := d.file
+	d.file = nil
+	part, final := d.partPath(), d.finalPath()
+	sum := d.opts.Checksum
+	hunt := d.huntDone
+	d.mu.Unlock()
+	if sum == "" && hunt != nil {
+		select {
+		case <-hunt:
+		case <-time.After(10 * time.Second):
+		}
+	}
+	d.mu.Lock()
+	sumSrc := "the checksum you gave"
+	if d.opts.SumSource != "" {
+		sumSrc = d.opts.SumSource
+	}
+	if sum == "" && d.foundSum != "" {
+		sum, sumSrc = d.foundSum, d.sumSrc
+	}
+	d.mu.Unlock()
+	if f != nil {
+		f.Close()
+	}
+	if _, err := os.Stat(final); err == nil {
+		final = uniquePath(final, nil)
+	}
+	if err := os.Rename(part, final); err != nil {
+		d.setError("could not move finished file into place: " + err.Error())
+		return
+	}
+	d.mu.Lock()
+	d.filename = filepath.Base(final)
+	d.mu.Unlock()
+	if sum != "" {
+		d.mu.Lock()
+		d.status = StatusVerifying
+		d.verify = "checking"
+		d.mu.Unlock()
+		ok, err := verifyFile(final, sum)
+		d.mu.Lock()
+		switch {
+		case err != nil:
+			d.verify = "error: " + err.Error()
+		case ok:
+			d.verify = "ok"
+		default:
+			d.verify = "mismatch"
+		}
+		d.mu.Unlock()
+		if err == nil && !ok {
+			d.event("hash", "Checksum mismatch against %s", sumSrc)
+			d.setError("checksum mismatch against " + sumSrc + " — the file is corrupt or not the expected file")
+			return
+		}
+		if err == nil {
+			d.event("hash", "Checksum verified against %s", sumSrc)
+		}
+	}
+	d.mu.Lock()
+	d.status = StatusDone
+	d.finishedAt = time.Now()
+	if d.size < 0 {
+		d.size = d.done.Load()
+	}
+	host, bestT, size := hostOf(d.opts.URLs[0]), d.bestTarget, d.size
+	static := d.opts.Static
+	d.mu.Unlock()
+	d.mu.Lock()
+	el := d.activeSecs
+	d.eventLocked("done", "Finished: %s in %.1fs (%s/s average), peak %d connections, %d splits, %d replaced", HumanBytes(float64(d.size)), el, HumanBytes(float64(d.size)/max(el, 0.1)), d.peakConns, d.steals, d.evictions)
+	d.mu.Unlock()
+	if !static && bestT > 0 && size > 32<<20 {
+		d.mgr.learn(host, bestT)
+		d.event("learn", "Remembered: %d connections works best for %s", bestT, host)
+	}
+	go d.mgr.rememberHash(final, sum)
+	if d.mgr.Settings().AutoExtract && IsArchive(filepath.Base(final)) {
+		d.mgr.Extract(d.ID)
+	}
+	d.mgr.markDirty()
+	d.mgr.notifyDone(d)
+}
+
+func verifyFile(path, spec string) (bool, error) {
+	algo, want, ok := strings.Cut(strings.TrimSpace(spec), ":")
+	if !ok {
+		want, algo = algo, ""
+	}
+	want = strings.ToLower(strings.TrimSpace(want))
+	if algo == "" {
+		switch len(want) {
+		case 32:
+			algo = "md5"
+		case 40:
+			algo = "sha1"
+		case 128:
+			algo = "sha512"
+		default:
+			algo = "sha256"
+		}
+	}
+	var h hash.Hash
+	switch strings.ToLower(algo) {
+	case "md5":
+		h = md5.New()
+	case "sha1":
+		h = sha1.New()
+	case "sha256":
+		h = sha256.New()
+	case "sha512":
+		h = sha512.New()
+	default:
+		return false, fmt.Errorf("unknown checksum type %q", algo)
+	}
+	f, err := os.Open(path)
+	if err != nil {
+		return false, err
+	}
+	defer f.Close()
+	if _, err := io.Copy(h, f); err != nil {
+		return false, err
+	}
+	return hex.EncodeToString(h.Sum(nil)) == want, nil
+}
