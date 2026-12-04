@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Glutton Downloader",
-  "version": "2.7.0",
+  "version": "2.8.0",
   "description": "Send browser downloads, .torrent files and magnet links to the Glutton app.",
   "permissions": ["downloads", "storage", "contextMenus", "cookies"],
   "host_permissions": ["<all_urls>"],

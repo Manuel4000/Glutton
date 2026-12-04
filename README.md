@@ -311,17 +311,20 @@ ask it to download, and, once, the official release pages of its video component
 
 ## How it compares
 
-| | Glutton | Surge | IDM | aria2 |
-|---|---|---|---|---|
-| Runs on | Windows, Mac, Linux | Windows, Mac, Linux | Windows | Everywhere (command line) |
-| Interface | Its own window, plus a terminal mode | Terminal (TUI) | Desktop | Command line |
-| Splitting | By time left, uneven split | Work stealing | Halves the largest piece | Fixed minimum split size |
-| Connection count | Found automatically, remembered per server | Adaptive | You set it | You set it |
-| Mirrors | Yes, with failover | Yes | No | Yes (Metalink) |
-| BitTorrent | Yes: magnets, DHT, PEX, LSD, web seeds, encryption | No | No | Yes |
-| Peek inside remote zips | Yes | No | No | No |
-| Video sites | Yes, via yt-dlp, any quality, playlists, HLS and DASH | No | Yes | No |
-| Price | Free, MIT | Free, MIT | Paid | Free, GPL |
+| | Glutton | Gopeed | Surge | IDM | aria2 |
+|---|---|---|---|---|---|
+| Runs on | Windows, Mac, Linux | Windows, Mac, Linux, Android, iOS, web | Windows, Mac, Linux | Windows | Everywhere (command line) |
+| Interface | Its own window, plus a terminal mode | App (Flutter), web UI | Terminal (TUI) | Desktop | Command line |
+| Splitting | By time left, uneven split | Takes half of a slow connection's work | Work stealing | Halves the largest piece | Fixed minimum split size |
+| Connection count | Found automatically, remembered per server | You set it (16 by default) | Adaptive | You set it | You set it |
+| Mirrors | Yes, with failover | No | Yes | No | Yes (Metalink) |
+| BitTorrent | Yes: magnets, DHT, PEX, LSD, web seeds, encryption | Yes, including uTP | No | No | Yes |
+| Peek inside remote zips | Yes | No | No | No | No |
+| Video sites | Yes, via yt-dlp, any quality, playlists, HLS and DASH | Through extensions | No | Yes | No |
+| Price | Free, MIT | Free, GPLv3 | Free, MIT | Paid | Free, GPL |
+
+Gopeed's column comes from its README and source code (v2.0.0). Head to head on the same test
+servers: see [Benchmarks](#benchmarks).
 
 ## Get it
 
@@ -331,6 +334,9 @@ ask it to download, and, once, the official release pages of its video component
 | Mac | `Glutton-…-macOS.dmg` | Drag **Glutton** into Applications. The first time, right-click it and choose **Open**, because it isn't notarised by Apple. |
 | Ubuntu, Debian, Mint | `glutton_…_amd64.deb` | Open it to install, then find Glutton in your apps. |
 | Other Linux | `glutton-…-Linux-x64.tar.gz` | Unpack it and run `./glutton`; it adds itself to your app menu. |
+
+With Go 1.24 or newer you can also build it yourself:
+`go install github.com/Manuel4000/Glutton/cmd/glutton@latest` (2.8.0 and later).
 
 Every file in a release has a SHA-256 checksum and a signed record of the GitHub build that made
 it, so you can [check that a download is genuine](SECURITY.md#checking-a-download).

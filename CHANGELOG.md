@@ -2,25 +2,34 @@
 
 All notable changes to Glutton. Versions follow [semantic versioning](https://semver.org).
 
+## 2.8.0
+
+- **Streams in pieces, tuned like connections.** HLS playlists and now DASH fragment lists (some
+  Facebook and Vimeo videos) are fetched many pieces at a time: 8 at first, doubling while the
+  speed climbs, up to 64 in Gorge (Nibble 2–4, Feast 4–16).
+- **Polite when told off.** A "too many requests" (429/503) on a piece hands it back, settles on
+  what the server is actually serving and waits as long as it asks, instead of failing the video.
+- **Resuming never mixes versions.** Kept pieces carry a fingerprint of their playlist; if the
+  site sends a different one, Glutton starts that stream over.
+- **Proxies.** Settings › Browser & identity › Proxy takes `http://`, `https://` and `socks5://`
+  proxies (`socks5h://` lets the proxy look up names too), or `direct` to ignore the system's.
+  Downloads, video pages, component installs and torrent trackers use it; torrent peers connect
+  directly. `--proxy` does the same in the terminal, for one run.
+- **`go install` works:** `go install github.com/Manuel4000/Glutton/cmd/glutton@latest`.
+- Glutton has a website, with `llms.txt` and a sitemap, and each release now puts its version
+  number on it.
+
 ## 2.7.0
 
 - **Video from far more sites.** Glutton recognises dozens of video sites from the link (Vimeo,
   Twitch, X, SoundCloud, Reddit, Bandcamp and more), and for any other web page a new
   **Look for a video** button asks yt-dlp, which reads many hundreds of sites. Sound-only sites
   get the best sound, and Settings' "YouTube components" are now "Video components".
-- **Streams in pieces, on Glutton's own engine.** Videos that only come as a playlist of segments
-  (HLS, `.m3u8`) or a list of fragments (DASH) are fetched many pieces at a time. How many is
-  tuned like connections: 8 at first, doubling while speed climbs, up to 64 in Gorge. Pieces are
-  AES-128 decrypted as they land, stragglers are raced on a second connection, and everything is
-  stitched and put into an MP4 without re-encoding. A "too many requests" (429/503) hands the
-  piece back, settles on what the server is serving and waits as long as it asks. Pausing keeps
-  every finished piece, labelled with a fingerprint of the playlist, so a resume never mixes two
-  versions. A bare `.m3u8` link works too. Plain files are still preferred when they offer the
-  same quality, because they split better.
-- **Proxies.** Settings › Browser & identity › Proxy takes `http://`, `https://` and `socks5://`
-  proxies (`socks5h://` lets the proxy look up names too), or `direct` to ignore the system's.
-  Downloads, video pages, component installs and torrent trackers use it; torrent peers connect
-  directly. `--proxy` does the same in the terminal, for one run.
+- **HLS streams on Glutton's own engine.** Videos that only come as a playlist of segments
+  (`.m3u8`) are fetched 16 segments at a time, AES-128 decrypted as they land, with stragglers
+  raced on a second connection, then stitched and put into an MP4 without re-encoding. Pausing
+  keeps every finished segment. A bare `.m3u8` link works too. Plain files are still preferred
+  when they offer the same quality, because they split better.
 - Messages from a video's streams stay in the Decisions tab after the streams are joined.
 - A head-to-head benchmark against Gopeed runs on GitHub (Actions › Compare with Gopeed).
 
