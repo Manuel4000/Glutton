@@ -9,9 +9,13 @@ about: A download failed, the app misbehaved, or something looks broken
 
 **What you expected**
 
-**Your setup**
-- Glutton version (`glutton --version`):
-- System (Windows / Mac / Linux, Intel or ARM):
-- Appetite (Nibble / Feast / Gorge):
+**The report.** Right-click the download in Glutton (or open its ⋯ menu), choose **Copy report**,
+and paste it here between the lines below. It has Glutton's version, your system, the settings
+that matter, the speed second by second and every decision Glutton made. Links in it are cut to
+their host, so no file name or signed key goes with it.
 
-**The Decisions tab** for that download often explains what Glutton saw. Paste the last few lines if you can.
+```
+(paste here)
+```
+
+If it isn't about one download, say which version (`glutton --version`) and system you're on.

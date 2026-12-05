@@ -2,7 +2,7 @@
 
 All notable changes to Glutton. Versions follow [semantic versioning](https://semver.org).
 
-## Unreleased
+## 2.9.0
 
 - **Settings, one section at a time.** A rail of sections on the left, each with a one-line
   readout of how it's set ("Gorge, capped at 20M/s", "Using 2 together", "1 update ready"),
@@ -14,8 +14,6 @@ All notable changes to Glutton. Versions follow [semantic versioning](https://se
   there's something newer ("Update to 2026.11.23"); otherwise there's a quiet Reinstall. The
   check runs when you open that section (the answer is kept for six hours) or when you press
   Check for updates.
-- **Fixed:** updating Deno on Windows failed with "isn't listed in the release's checksum
-  file". Deno publishes Windows checksums in PowerShell's format, which Glutton now reads.
 - **Copy report.** Right-click a download (or use its ⋯ menu) and choose Copy report: everything
   Glutton saw and decided, as text to paste into a bug report: speed second by second, each
   connection, sources, the diagnosed limit, and every event. The link is cut to its host, so no
@@ -33,6 +31,12 @@ All notable changes to Glutton. Versions follow [semantic versioning](https://se
   next download doesn't open with a burst it will refuse. A refusal on the very first request
   is waited out instead of failing the download, refusals no longer count toward "too many
   failures", and the log sums them up every 20 seconds instead of a line per connection.
+- **Fixed:** updating Deno on Windows failed with "isn't listed in the release's checksum
+  file". Deno publishes Windows checksums in PowerShell's format, which Glutton now reads.
+- Bug reports have a template that asks for the copied report.
+
+Upgrading: an ffmpeg that an older Glutton installed shows "can't tell if it's current" until
+it's updated once (Settings › Video components › Update); after that it's checked like the rest.
 
 ## 2.8.0
 
