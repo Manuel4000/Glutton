@@ -22,7 +22,9 @@ All notable changes to Glutton. Versions follow [semantic versioning](https://se
   path, file name or signed key goes with it.
 - **The speed diagnosis works on servers that refuse requests.** It used to be skipped for 30
   seconds after any 429, so on such servers it never ran; it now counts only the connections
-  actually streaming, and says when the total is capped (more connections won't help).
+  actually streaming, and says when the total is capped (more connections won't help). It
+  also compares against its most recent readings first (the oldest can still be ramping up),
+  and works while connections dwindle as well as while they grow.
 - **Fixed: rate-limited servers.** A server that refuses requests (429) rather than
   connections no longer talks a download down to one connection: a refusal that comes while
   fewer connections are streaming than the server has already allowed can't be about the

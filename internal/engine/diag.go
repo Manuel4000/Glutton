@@ -46,40 +46,56 @@ func (d *Download) diagnoseLocked(now time.Time, active int, cur float64) {
 		}
 	}
 	g.samples = keep
-	// Compare with the earliest recent sample taken at clearly fewer connections.
-	var old *diagSample
-	for i := range g.samples {
-		if s := &g.samples[i]; float64(active) >= 1.3*float64(s.n) {
-			old = s
-			break
+	// Compare with a recent sample taken at clearly fewer — or, when a server
+	// refuses new requests and connections dwindle as they finish their
+	// pieces, clearly more — connections. Newest first: the oldest samples
+	// can still be ramping up, and would hide a clear answer.
+	now0 := diagSample{now, active, cur, med}
+	for i := len(g.samples) - 1; i >= 0; i-- {
+		s := &g.samples[i]
+		switch {
+		case float64(active) >= 1.3*float64(s.n):
+			if d.judgeLimitLocked(now, s, &now0) {
+				return
+			}
+		case float64(s.n) >= 1.3*float64(active):
+			if d.judgeLimitLocked(now, &now0, s) {
+				return
+			}
 		}
 	}
-	if old == nil {
-		return
-	}
-	nRatio := float64(active) / float64(old.n)
-	tRatio := cur / old.total
-	mRatio := med / old.med
+}
+
+// judgeLimitLocked compares speeds at fewer (lo) and more (hi) connections and
+// reports a per-connection or total cap if the numbers clearly show one.
+func (d *Download) judgeLimitLocked(now time.Time, lo, hi *diagSample) bool {
+	g := &d.diag
+	nRatio := float64(hi.n) / float64(lo.n)
+	tRatio := hi.total / lo.total
+	mRatio := hi.med / lo.med
 	switch {
 	case math.Abs(tRatio/nRatio-1) < 0.15 && math.Abs(mRatio-1) < 0.12:
-		if g.kind != "conn" || math.Abs(med/g.rate-1) > 0.25 {
-			g.kind, g.rate = "conn", med
-			d.eventLocked("diag", "Diagnosis: each connection tops out at about %s/s (%d connections gave %s/s, %d give %s/s) — a per-connection cap, so more connections means more speed",
-				HumanBytes(med), old.n, HumanBytes(old.total), active, HumanBytes(cur))
+		if g.kind != "conn" || math.Abs(hi.med/g.rate-1) > 0.25 {
+			g.kind, g.rate = "conn", hi.med
+			d.eventLocked("diag", "Diagnosis: each connection tops out at about %s/s (%d connections got %s/s, %d got %s/s) — a per-connection cap, so more connections means more speed",
+				HumanBytes(hi.med), lo.n, HumanBytes(lo.total), hi.n, HumanBytes(hi.total))
 		}
+		return true
 	case nRatio >= 1.5 && math.Abs(tRatio-1) < 0.06 && mRatio < 0.8:
-		if g.kind != "total" || math.Abs(cur/g.rate-1) > 0.25 {
-			g.kind, g.rate = "total", cur
+		if g.kind != "total" || math.Abs(hi.total/g.rate-1) > 0.25 {
+			g.kind, g.rate = "total", hi.total
 			back := ""
-			if d.target > old.n && d.shareCap == 0 {
-				d.target, d.lastAdded = old.n, 0
+			if d.target > lo.n && d.shareCap == 0 {
+				d.target, d.lastAdded = lo.n, 0
 				d.phase, d.holdUntil = "hold", now.Add(60*time.Second)
-				back = " Going back to " + itoa64(int64(old.n)) + ": same speed, less load."
+				back = " Going back to " + itoa64(int64(lo.n)) + ": same speed, less load."
 			}
 			d.eventLocked("diag", "Diagnosis: the total is capped at about %s/s — %d connections and %d both get it, each just gets a smaller share. The limit is the server's total or your line, not per connection.%s",
-				HumanBytes(cur), old.n, active, back)
+				HumanBytes(hi.total), lo.n, hi.n, back)
 		}
+		return true
 	}
+	return false
 }
 
 // text describes the diagnosed limit for "Under the hood".

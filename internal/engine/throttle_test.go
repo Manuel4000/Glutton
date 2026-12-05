@@ -168,5 +168,10 @@ func TestDiagnoseTotalCapWhileThrottled(t *testing.T) {
 	}
 	if !said(d, "total is capped") {
 		t.Error("no diagnosis while the server was refusing requests")
+		d.mu.Lock()
+		for _, s := range d.diag.samples {
+			t.Logf("sample %s n=%d total=%s med=%s", s.at.Format("05.0"), s.n, HumanBytes(s.total), HumanBytes(s.med))
+		}
+		d.mu.Unlock()
 	}
 }
