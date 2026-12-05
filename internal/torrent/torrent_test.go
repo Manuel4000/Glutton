@@ -64,11 +64,14 @@ func newTestClient(t *testing.T, enc string, dht bool, boot []string) *Client {
 	return c
 }
 
+var lastSeed *Session // the most recent seed, for describing a failure
+
 func seed(t *testing.T, ctx context.Context, c *Client, meta *Meta, dir string) {
 	s, err := c.NewSession(meta, SessionConfig{Dir: dir, SeedRatio: 1e9})
 	if err != nil {
 		t.Fatal(err)
 	}
+	lastSeed = s
 	go s.Run(ctx)
 }
 
@@ -90,7 +93,11 @@ func leech(t *testing.T, ctx context.Context, c *Client, meta *Meta, dir string,
 		}
 	case <-ctx.Done():
 		st := s.Stats(0, true)
-		t.Fatalf("timeout: phase=%s have=%d/%d peers=%d known=%d", st.Phase, st.Have, st.Pieces, st.Peers, st.Known)
+		seedSide := ""
+		if lastSeed != nil {
+			seedSide = lastSeed.peerStates()
+		}
+		t.Fatalf("timeout: phase=%s have=%d/%d peers=%d known=%d\n  downloader's peers:%s\n  seed's peers:%s", st.Phase, st.Have, st.Pieces, st.Peers, st.Known, s.peerStates(), seedSide)
 	}
 	return s
 }
@@ -194,6 +201,49 @@ func TestLSDLocalDiscovery(t *testing.T) {
 	defer b.Close()
 	dst := t.TempDir()
 	leech(t, ctx, b, meta, dst, true)
+	sameFile(t, p, filepath.Join(dst, "payload.bin"))
+}
+
+// A peer that connects while the seed is still checking its files must hear
+// about every piece the check finds, not just the ones found before it came.
+func TestPeerArrivesDuringCheck(t *testing.T) {
+	checkPause = 300 * time.Millisecond // 32 pieces: the seed's check takes about 10 seconds
+	defer func() { checkPause = 0 }()
+	ctx, cancel := context.WithTimeout(context.Background(), 40*time.Second)
+	defer cancel()
+	src := t.TempDir()
+	p := testData(t, src, 4<<20)
+	raw, _ := MakeTorrent(p, 128<<10, nil, nil)
+	meta, _ := ParseTorrentFile(raw)
+	// The downloader is listening first, so it hears the seed's announcement,
+	// which comes right before the seed starts checking its files.
+	b, _ := NewClient(ClientConfig{NoTrackers: true, NoDHT: true})
+	defer b.Close()
+	time.Sleep(300 * time.Millisecond)
+	if st := b.LSDStatus(); st != "listening" {
+		t.Skip("multicast unavailable here:", st)
+	}
+	dst := t.TempDir()
+	ls, err := b.NewSession(meta, SessionConfig{Dir: dst, MaxPeers: 50})
+	if err != nil {
+		t.Fatal(err)
+	}
+	done := make(chan error, 1)
+	go func() { done <- ls.Run(ctx) }()
+	time.Sleep(500 * time.Millisecond)
+	a, _ := NewClient(ClientConfig{NoTrackers: true, NoDHT: true})
+	defer a.Close()
+	seed(t, ctx, a, meta, src)
+	select {
+	case err := <-done:
+		if err != nil {
+			t.Fatal(err)
+		}
+	case <-ctx.Done():
+		st := ls.Stats(0, true)
+		t.Fatalf("stuck at %d/%d pieces: the seed never announced the pieces its check found after we connected\n  downloader's peers:%s",
+			st.Have, st.Pieces, ls.peerStates())
+	}
 	sameFile(t, p, filepath.Join(dst, "payload.bin"))
 }
 

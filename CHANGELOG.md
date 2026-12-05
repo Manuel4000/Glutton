@@ -18,6 +18,9 @@ All notable changes to Glutton. Versions follow [semantic versioning](https://se
 - **`go install` works:** `go install github.com/Manuel4000/Glutton/cmd/glutton@latest`.
 - Glutton has a website, with `llms.txt` and a sitemap, and each release now puts its version
   number on it.
+- Fixed: a torrent peer that connected while Glutton was checking existing files only heard
+  about the pieces checked so far, and could stall on the rest. Pieces found later are now
+  announced to everyone already connected.
 
 ## 2.7.0
 

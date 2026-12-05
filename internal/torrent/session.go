@@ -480,6 +480,10 @@ func (s *Session) fetchSource(ctx context.Context) {
 	}
 }
 
+// checkPause slows the startup check down, for tests that need a peer to
+// arrive in the middle of it.
+var checkPause time.Duration
+
 func (s *Session) checkExisting(ctx context.Context) {
 	s.mu.Lock()
 	s.needCheck = false
@@ -488,15 +492,26 @@ func (s *Session) checkExisting(ctx context.Context) {
 	s.mu.Unlock()
 	s.event("check", "Found existing files — checking which pieces are already done")
 	good := 0
+	var fresh []int // verified since the last announcement
 	for i := 0; i < n; i++ {
 		if ctx.Err() != nil {
 			return
 		}
 		ok := s.st.Verify(i)
+		if checkPause > 0 {
+			time.Sleep(checkPause)
+		}
 		s.mu.Lock()
 		if ok && !s.pieces[i].have {
 			s.markHaveLocked(i)
+			fresh = append(fresh, i)
 			good++
+		}
+		// Peers that connected mid-check were sent the bitfield as it was then:
+		// tell them about the rest, in batches, so their queues don't overflow.
+		if len(fresh) >= 512 || (i == n-1 && len(fresh) > 0) {
+			s.announceHavesLocked(fresh)
+			fresh = fresh[:0]
 		}
 		s.checked = i + 1
 		s.mu.Unlock()
@@ -1749,6 +1764,23 @@ func (s *Session) hashWorker(ctx context.Context) {
 	}
 }
 
+// announceHaveLocked tells every connected peer we now have piece i.
+func (s *Session) announceHaveLocked(i int) { s.announceHavesLocked([]int{i}) }
+
+// announceHavesLocked sends a Have for each piece, as one queued write per peer.
+func (s *Session) announceHavesLocked(pieces []int) {
+	if len(pieces) == 0 || len(s.peers) == 0 {
+		return
+	}
+	var b []byte
+	for _, i := range pieces {
+		b = append(b, msg(4, byte(i>>24), byte(i>>16), byte(i>>8), byte(i))...)
+	}
+	for p := range s.peers {
+		p.send(b)
+	}
+}
+
 func (s *Session) onVerifiedLocked(i int, ok bool) {
 	pc := &s.pieces[i]
 	pc.verifying = false
@@ -1760,9 +1792,7 @@ func (s *Session) onVerifiedLocked(i int, ok bool) {
 		s.deactivateLocked(ap)
 		s.unclaimed++ // markHave decrements for unclaimed pieces only when not active
 		s.markHaveLocked(i)
-		for p := range s.peers {
-			p.send(msg(4, byte(i>>24), byte(i>>16), byte(i>>8), byte(i)))
-		}
+		s.announceHaveLocked(i)
 		return
 	}
 	s.hashFails++
