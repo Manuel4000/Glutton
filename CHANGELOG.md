@@ -16,6 +16,14 @@ All notable changes to Glutton. Versions follow [semantic versioning](https://se
   Check for updates.
 - **Fixed:** updating Deno on Windows failed with "isn't listed in the release's checksum
   file". Deno publishes Windows checksums in PowerShell's format, which Glutton now reads.
+- **Fixed: rate-limited servers.** A server that refuses requests (429) rather than
+  connections no longer talks a download down to one connection: a refusal that comes while
+  fewer connections are streaming than the server has already allowed can't be about the
+  number of connections, so it no longer lowers the cap. What's remembered for the site is
+  how many connections the server actually let stream, not how many were asked for, so the
+  next download doesn't open with a burst it will refuse. A refusal on the very first request
+  is waited out instead of failing the download, refusals no longer count toward "too many
+  failures", and the log sums them up every 20 seconds instead of a line per connection.
 
 ## 2.8.0
 

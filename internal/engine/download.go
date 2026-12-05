@@ -108,6 +108,7 @@ type worker struct {
 	lastByteAt atomic.Int64
 	evicted    atomic.Bool
 	backoff    bool
+	serving    bool                     // the server accepted the current request and is sending data
 	conn       atomic.Pointer[net.Conn] // the socket serving the current request
 	rttUs      uint32                   // the kernel's round-trip estimate (Linux), µs
 	ooo        uint32                   // packets that arrived out of order on this socket
@@ -214,6 +215,9 @@ type Download struct {
 	lastAdded   int
 	holdUntil   time.Time
 	throttledAt time.Time
+	thr         throttleState // after a "too many" (see throttle.go)
+	serving     int           // connections receiving data right now
+	peakServing int
 	bestSpeed   float64
 	bestTarget  int
 	learned     bool
@@ -399,8 +403,18 @@ func (d *Download) prepare() error {
 	probed := d.probed
 	d.mu.Unlock()
 	if !probed {
-		if err := d.probe(); err != nil {
-			return err
+		for attempt := 0; ; attempt++ {
+			err := d.probe()
+			var fe *fetchErr
+			if err == nil {
+				break
+			}
+			if !errors.As(err, &fe) || !fe.throttle || !d.probeThrottled(d.ctx, fe, attempt) {
+				if fe != nil {
+					return errors.New(fe.msg)
+				}
+				return err
+			}
 		}
 	}
 	d.mu.Lock()
@@ -637,6 +651,8 @@ func (d *Download) probe() error {
 		if size != 0 {
 			return errors.New(friendlyStatus(resp.StatusCode))
 		}
+	case resp.StatusCode == http.StatusTooManyRequests || resp.StatusCode == http.StatusServiceUnavailable:
+		return &fetchErr{status: resp.StatusCode, msg: friendlyStatus(resp.StatusCode), throttle: true, retryAfter: parseRetryAfter(resp.Header)}
 	default:
 		return errors.New(friendlyStatus(resp.StatusCode))
 	}
@@ -1557,6 +1573,7 @@ func (d *Download) runWorker(w *worker, seg *segment) {
 
 		d.mu.Lock()
 		m.active--
+		d.notServingLocked(w)
 		w.cancel = nil
 		seg.release(w)
 		w.seg = nil
@@ -1588,31 +1605,28 @@ func (d *Download) runWorker(w *worker, seg *segment) {
 			return
 		}
 		failures++
-		d.failStreak++
-		m.fails++
 		if fe.throttle {
-			if time.Since(d.throttledAt) > 2*time.Second {
-				// The server limits connections: settle just below the current count.
-				act := 0
-				for _, x := range d.workers {
-					if x.cancel != nil {
-						act++
-					}
-				}
-				d.target = max(1, act)
-				d.maxConns = d.target
-				d.phase = "hold"
-				d.holdUntil = time.Now().Add(time.Minute)
-				d.eventLocked("throttle", "Server refused more connections (%d) — capping at %d", fe.status, d.target)
+			// Not a broken server: it wants fewer or slower requests. This
+			// connection waits (below) and asks again, unless the cap now
+			// says it's one too many.
+			if ferr := d.throttledLocked(fe, time.Now()); ferr != nil {
+				d.mu.Unlock()
+				d.dropWorker(w, nil)
+				d.sendFatal(ferr)
+				return
 			}
-			d.throttledAt = time.Now()
+		} else {
+			d.failStreak++
+			m.fails++
+		}
+		if fe.throttle {
 		} else if m.fails >= 3 {
 			m.deadUntil = time.Now().Add(min(time.Duration(5<<min(m.fails-3, 4))*time.Second, 60*time.Second))
 			if len(d.mirrors) > 1 {
 				d.eventLocked("mirror", "Source %s keeps failing (%s) — resting it for %s", m.host, fe.msg, time.Until(m.deadUntil).Round(time.Second))
 			}
 		}
-		if failures == 1 || failures%5 == 0 {
+		if !fe.throttle && (failures == 1 || failures%5 == 0) { // refusals are summed up in "throttle" events
 			d.eventLocked("error", "Connection #%d: %s — retrying", w.id, fe.msg)
 		}
 		if fe.status == 401 || fe.status == 403 || fe.status == 410 {
@@ -1690,6 +1704,9 @@ func (d *Download) fetch(ctx context.Context, w *worker, s *segment, m *mirror, 
 		defer first.Body.Close()
 		stop := context.AfterFunc(ctx, func() { first.Body.Close() })
 		defer stop()
+		d.mu.Lock()
+		d.servingLocked(w, time.Now())
+		d.mu.Unlock()
 		return d.readBody(ctx, w, s, m, first, pos, respEnd(first, end))
 	}
 	req, err := http.NewRequestWithContext(d.trace(ctx, w), http.MethodGet, src, nil)
@@ -1754,6 +1771,9 @@ func (d *Download) fetch(ctx context.Context, w *worker, s *segment, m *mirror, 
 	default:
 		return &fetchErr{status: resp.StatusCode, msg: friendlyStatus(resp.StatusCode)}
 	}
+	d.mu.Lock()
+	d.servingLocked(w, time.Now())
+	d.mu.Unlock()
 	return d.readBody(ctx, w, s, m, resp, pos, respEnd(resp, end))
 }
 
@@ -1954,6 +1974,9 @@ func (d *Download) finalize() {
 		d.size = d.done.Load()
 	}
 	host, bestT, size := hostOf(d.opts.URLs[0]), d.bestTarget, d.size
+	if !d.thr.since.IsZero() && d.peakServing > 0 {
+		bestT = min(bestT, d.peakServing) // refused: remember what it let stream, not what was asked for
+	}
 	static := d.opts.Static
 	d.mu.Unlock()
 	d.mu.Lock()

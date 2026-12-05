@@ -15,6 +15,7 @@ import (
 	"math/rand/v2"
 	"net/http"
 	"os"
+	"sync"
 	"sync/atomic"
 	"time"
 
@@ -33,6 +34,9 @@ var (
 	noRange  = flag.Bool("norange", false, "ignore Range headers")
 	drop     = flag.Float64("drop", 0, "probability per MB that a connection is cut")
 	chunked  = flag.Bool("chunked", false, "with -norange: omit Content-Length (unknown size)")
+	reqBurst = flag.Int("reqburst", 0, "reply 429 to new requests beyond this burst (0 = off) ...")
+	reqEvery = flag.Duration("reqevery", time.Second, "... which refills one request per this long")
+	retryAft = flag.Int("retryafter", 1, "Retry-After seconds sent with a 429 (0 = don't send)")
 )
 
 var active atomic.Int64
@@ -78,7 +82,28 @@ func main() {
 	totR, _ := engine.ParseRate(*total)
 	slowR, _ := engine.ParseRate(*slowRate)
 	global := engine.NewLimiter(totR)
-	var reqs, slows atomic.Int64
+	var reqs, slows, refused atomic.Int64
+	var bucketMu sync.Mutex
+	tokens, filled := float64(*reqBurst), time.Now()
+	take := func() bool { // token bucket on new requests: a request-rate limit, not a connection limit
+		bucketMu.Lock()
+		defer bucketMu.Unlock()
+		now := time.Now()
+		tokens = min(float64(*reqBurst), tokens+now.Sub(filled).Seconds()/reqEvery.Seconds())
+		filled = now
+		if tokens < 1 {
+			return false
+		}
+		tokens--
+		return true
+	}
+	tooMany := func(w http.ResponseWriter, why string) {
+		refused.Add(1)
+		if *retryAft > 0 {
+			w.Header().Set("Retry-After", fmt.Sprint(*retryAft))
+		}
+		http.Error(w, why, http.StatusTooManyRequests)
+	}
 
 	http.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
 		n := active.Add(1)
@@ -86,8 +111,11 @@ func main() {
 		reqs.Add(1)
 		time.Sleep(*latency)
 		if *maxConn > 0 && n > int64(*maxConn) {
-			w.Header().Set("Retry-After", "1")
-			http.Error(w, "too many connections", http.StatusTooManyRequests)
+			tooMany(w, "too many connections")
+			return
+		}
+		if *reqBurst > 0 && !take() {
+			tooMany(w, "too many requests")
 			return
 		}
 		f, err := os.Open(*file)
@@ -128,7 +156,7 @@ func main() {
 	go func() {
 		for range time.Tick(5 * time.Second) {
 			if reqs.Load() > 0 {
-				log.Printf("requests=%d slow-route=%d active=%d", reqs.Load(), slows.Load(), active.Load())
+				log.Printf("requests=%d refused=%d slow-route=%d active=%d", reqs.Load(), refused.Load(), slows.Load(), active.Load())
 			}
 		}
 	}()
