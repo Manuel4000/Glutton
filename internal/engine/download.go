@@ -1054,6 +1054,10 @@ func (d *Download) adaptLocked(now time.Time, active int) {
 	// Only grow when every slot actually has work (otherwise we are in the tail).
 	saturated := active >= d.target
 	if !d.throttledAt.IsZero() && now.Sub(d.throttledAt) < 30*time.Second {
+		// Don't add connections the server just refused — but still work out
+		// what limits the speed, counting only connections actually streaming
+		// (the others are waiting to be refused).
+		d.diagnoseLocked(now, d.serving, cur)
 		return
 	}
 	gain := 0.0

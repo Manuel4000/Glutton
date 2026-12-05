@@ -1160,6 +1160,7 @@ function openCtx(x, y) {
   if (list.some((d) => d.status === "paused")) item("Resume", () => bulk("resume", list.filter((d) => d.status === "paused")), { key: "Space" });
   if (list.some((d) => d.status === "error")) item("Try again", () => bulk("retry", list.filter((d) => d.status === "error")));
   item(one ? "Copy link" : "Copy links", async () => { const t = list.map((d) => d.url).join("\n"); try { await navigator.clipboard.writeText(t); toast(one ? "Link copied" : `${list.length} links copied`); } catch (e) { toast("Couldn’t copy"); } });
+  if (one) item("Copy report", () => copyReport(one));
   m.append(el("hr"));
   item(one ? "Remove from list" : `Remove ${list.length} from list`, () => bulk("remove", list), { key: "Del" });
   item(one ? "Delete from disk…" : `Delete ${list.length} from disk…`, () => bulk("delete", list), { danger: true, key: "⇧Del" });
@@ -1225,7 +1226,7 @@ function actionsFor(d) {
       primary.push(/changed on the server|checksum|no longer offered/.test(d.error || "") ? ["Start over", "restart", "gold", ""] : ["Try again", "retry", "gold", ""]); break;
     case "completed": primary.push(["Open", "open", "gold", ""]); if (d.archive && !d.extracted) primary.push(["Extract", "extract", "", ""]); break;
   }
-  const more = [["Show in folder", "reveal"], ["Copy link", "copy"], null, ["Remove from list", "remove"]];
+  const more = [["Show in folder", "reveal"], ["Copy link", "copy"], ["Copy report", "report"], null, ["Remove from list", "remove"]];
   more.push(["Delete from disk…", "delete", "danger"]);
   return { primary, more };
 }
@@ -1235,9 +1236,24 @@ async function act(d, a) {
   if (a === "reinstall") { getHelpers(["yt-dlp"]); return; }
   if (a === "ffmpeg") { getHelpers(["ffmpeg"]); return; }
   if (a === "copy") { try { await navigator.clipboard.writeText(d.url); toast("Link copied"); } catch (e) { toast(d.url); } return; }
+  if (a === "report") return copyReport(d);
   if (a === "remove" || a === "delete") return bulk(a, [d]);
   if (a === "extract") toast("Unpacking…");
   try { await api("POST", `/api/downloads/${d.id}/${a}`); } catch (e) { toast(e.message); }
+}
+
+// Everything Glutton saw and decided for one download, as text to paste into a
+// bug report. The link is cut to its host (no path, no signed key).
+async function copyReport(d) {
+  const url = `/api/downloads/${d.id}/report`;
+  const text = () => fetch(url, { headers: { "X-Glutton-Token": TOKEN } }).then((r) => { if (!r.ok) throw new Error(`HTTP ${r.status}`); return r.text(); });
+  const done = () => toast("Report copied. The link is cut to its host, so no path or key is in it");
+  try { // Safari only allows copying after a fetch when the clipboard gets the promise itself
+    await navigator.clipboard.write([new ClipboardItem({ "text/plain": text().then((t) => new Blob([t], { type: "text/plain" })) })]);
+    return done();
+  } catch (e) {}
+  try { await navigator.clipboard.writeText(await text()); return done(); } catch (e) {}
+  window.open(`${url}?token=${encodeURIComponent(TOKEN)}`, "_blank"); // copy it from there
 }
 
 function welcome() {

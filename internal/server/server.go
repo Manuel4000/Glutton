@@ -100,6 +100,15 @@ func New(mgr *engine.Manager, dataDir, listen string) *Server {
 	mux.HandleFunc("GET /api/downloads", s.auth(s.list))
 	mux.HandleFunc("POST /api/downloads", s.auth(s.add))
 	mux.HandleFunc("GET /api/downloads/{id}", s.auth(s.get))
+	mux.HandleFunc("GET /api/downloads/{id}/report", s.auth(func(w http.ResponseWriter, r *http.Request) {
+		d := s.mgr.Get(r.PathValue("id"))
+		if d == nil {
+			writeJSON(w, 404, map[string]string{"error": "not found"})
+			return
+		}
+		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+		w.Write([]byte(d.Report(s.About.Version)))
+	}))
 	mux.HandleFunc("DELETE /api/downloads/{id}", s.auth(s.remove))
 	mux.HandleFunc("POST /api/downloads/{id}/{action}", s.auth(s.action))
 	mux.HandleFunc("POST /api/all/{action}", s.auth(s.allAction))

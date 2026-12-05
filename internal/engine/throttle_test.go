@@ -134,3 +134,39 @@ func TestFirstRequestRefused(t *testing.T) {
 		t.Error("no word about waiting")
 	}
 }
+
+// A server that caps the total and refuses bursts of requests (like a file
+// host's free tier): the diagnosis still says the total is capped.
+func TestDiagnoseTotalCapWhileThrottled(t *testing.T) {
+	data := randData(40 << 20)
+	total := NewLimiter(3 << 20)
+	var mu sync.Mutex
+	tokens, filled := 4.0, time.Now()
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		now := time.Now()
+		tokens = min(4, tokens+now.Sub(filled).Seconds()/0.4)
+		filled = now
+		ok := tokens >= 1
+		if ok {
+			tokens--
+		}
+		mu.Unlock()
+		if !ok {
+			http.Error(w, "slow down", http.StatusTooManyRequests)
+			return
+		}
+		http.ServeContent(&limitedWriter{w, total, r, false, 0}, r, "f.bin", time.Unix(0, 0), bytes.NewReader(data))
+	}))
+	defer srv.Close()
+	d := runDownload(t, Options{URLs: []string{srv.URL + "/f.bin"}, Dir: t.TempDir()})
+	checkSame(t, d, data)
+	for _, e := range d.View(true).Events {
+		if e.K == "diag" || e.K == "throttle" {
+			t.Log(e.M)
+		}
+	}
+	if !said(d, "total is capped") {
+		t.Error("no diagnosis while the server was refusing requests")
+	}
+}
