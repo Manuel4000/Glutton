@@ -5,7 +5,7 @@
 Key facts:
 
 - Author and repository: Manuel4000, https://github.com/Manuel4000/Glutton
-- Current version: 2.8.0. License: MIT. Price: free.
+- Current version: 2.9.0. License: MIT. Price: free.
 - Platforms: Windows 10 and 11 (x64, ARM64), macOS (Apple Silicon and Intel), Linux (x64, ARM64; .deb and .tar.gz).
 - Interface: its own app window, a terminal mode (`glutton <url>`), and a headless server mode (`glutton serve`).
 - Install with Go: `go install github.com/Manuel4000/Glutton/cmd/glutton@latest`
