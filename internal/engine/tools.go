@@ -191,6 +191,9 @@ type toolState struct {
 	info     map[string]infoCacheEntry
 	node     bool
 	nodeAt   time.Time
+
+	updates   []ToolUpdate // the last update check
+	updatesAt time.Time
 }
 
 func (m *Manager) toolsDir() string {
@@ -386,14 +389,21 @@ func (p *progressWriter) Write(b []byte) (int, error) {
 	return len(b), nil
 }
 
-func (m *Manager) fetchTool(name string) error {
+// release is the newest download of a component and its published checksum.
+type release struct {
+	asset   toolAsset
+	fileURL string
+	sha256  string // "" when the project publishes none
+}
+
+// latestRelease finds the newest download for this computer and reads its
+// published checksum (without downloading the file itself).
+func (m *Manager) latestRelease(ctx context.Context, name string) (release, error) {
 	a, ok := toolAssetFor(name, runtime.GOOS, runtime.GOARCH)
 	if !ok {
-		return errors.New("no ready-made download for this computer")
+		return release{}, errors.New("no ready-made download for this computer")
 	}
 	base := toolBase[name]
-	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Minute)
-	defer cancel()
 	fileURL, sumsURL := base+a.file, ""
 	if a.sums != "" {
 		sumsURL = base + a.sums
@@ -403,29 +413,37 @@ func (m *Manager) fetchTool(name string) error {
 		root := toolBase["riedl"]
 		page, err := httpGetSmall(ctx, m.client, root+"/info/history/"+a.riedl+"/release", 4<<20)
 		if err != nil {
-			return fmt.Errorf("couldn't find the latest ffmpeg build: %w", err)
+			return release{}, fmt.Errorf("couldn't find the latest ffmpeg build: %w", err)
 		}
 		mm := regexp.MustCompile(`/info/detail/` + regexp.QuoteMeta(a.riedl) + `/([A-Za-z0-9._-]+)`).FindSubmatch(page)
 		if mm == nil {
-			return errors.New("couldn't find the latest ffmpeg build on its download page")
+			return release{}, errors.New("couldn't find the latest ffmpeg build on its download page")
 		}
 		fileURL = root + "/download/" + a.riedl + "/" + string(mm[1]) + "/ffmpeg.zip"
 		sumsURL = fileURL + ".sha256"
 	}
-
-	// The published checksum, when there is one.
-	want := ""
+	r := release{asset: a, fileURL: fileURL}
 	if sumsURL != "" {
 		b, err := httpGetSmall(ctx, m.client, sumsURL, 1<<20)
 		if err == nil {
-			want = findSum(string(b), a.file)
-			if want == "" {
-				return fmt.Errorf("%s isn't listed in the release's checksum file", a.file)
+			if r.sha256 = findSum(string(b), a.file); r.sha256 == "" {
+				return release{}, fmt.Errorf("%s isn't listed in the release's checksum file", a.file)
 			}
 		} else if !errors.Is(err, errNotFound) {
-			return fmt.Errorf("couldn't read the checksum file: %w", err)
+			return release{}, fmt.Errorf("couldn't read the checksum file: %w", err)
 		}
 	}
+	return r, nil
+}
+
+func (m *Manager) fetchTool(name string) error {
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Minute)
+	defer cancel()
+	rel, err := m.latestRelease(ctx, name)
+	if err != nil {
+		return err
+	}
+	a, fileURL, want := rel.asset, rel.fileURL, rel.sha256
 	dir := m.toolsDir()
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return err
@@ -476,7 +494,12 @@ func (m *Manager) fetchTool(name string) error {
 		return err
 	}
 	os.Remove(dest)
-	return os.Rename(staged, dest)
+	if err := os.Rename(staged, dest); err != nil {
+		return err
+	}
+	got := hex.EncodeToString(h.Sum(nil))
+	m.recordInstall(name, installRecord{Asset: fileURL, SHA256: got, Version: m.releaseTag(ctx, name), At: time.Now().UTC()})
+	return nil
 }
 
 var errNotFound = errors.New("not found")
@@ -503,19 +526,54 @@ func httpGetSmall(ctx context.Context, c *http.Client, u string, limit int64) ([
 
 // findSum reads a "<hex>  <file>" checksum list (or a bare hash) and returns file's hash.
 func findSum(text, file string) string {
+	isHex := func(h string) bool {
+		if len(h) != 64 {
+			return false
+		}
+		for _, c := range h {
+			if !strings.ContainsRune("0123456789abcdefABCDEF", c) {
+				return false
+			}
+		}
+		return true
+	}
 	sc := bufio.NewScanner(strings.NewReader(text))
 	var only []string
+	psHash, psPath := "", "" // PowerShell's Get-FileHash | Format-List (Deno's Windows files)
 	for sc.Scan() {
-		f := strings.Fields(sc.Text())
+		line := strings.TrimSpace(sc.Text())
+		f := strings.Fields(line)
 		if len(f) == 0 {
 			continue
 		}
 		only = f
-		if len(f) >= 2 && strings.TrimPrefix(f[len(f)-1], "*") == file && len(f[0]) == 64 {
+		if k, v, ok := strings.Cut(line, ":"); ok {
+			switch strings.ToLower(strings.TrimSpace(k)) {
+			case "hash":
+				if h := strings.TrimSpace(v); isHex(h) {
+					psHash = strings.ToLower(h)
+				}
+				continue
+			case "path":
+				psPath = strings.TrimSpace(v)
+				continue
+			case "algorithm":
+				continue
+			}
+		}
+		if len(f) >= 2 && strings.TrimPrefix(f[len(f)-1], "*") == file && isHex(f[0]) {
 			return strings.ToLower(f[0])
 		}
 	}
-	if len(only) == 1 && len(only[0]) == 64 { // a file that holds just the hash
+	if psHash != "" {
+		// The path is wherever the build machine kept the file: match its name.
+		base := psPath[strings.LastIndexAny(psPath, `/\`)+1:]
+		if psPath == "" || base == file {
+			return psHash
+		}
+		return ""
+	}
+	if len(only) == 1 && isHex(only[0]) { // a file that holds just the hash
 		return strings.ToLower(only[0])
 	}
 	return ""

@@ -2,6 +2,21 @@
 
 All notable changes to Glutton. Versions follow [semantic versioning](https://semver.org).
 
+## Unreleased
+
+- **Settings, one section at a time.** A rail of sections on the left, each with a one-line
+  readout of how it's set ("Gorge, capped at 20M/s", "Using 2 together", "1 update ready"),
+  and one section beside it instead of one long scroll. On phones the sections become tabs.
+  Arrow keys move between sections, and a note says when there are unsaved changes.
+- **Components know when they're current.** Settings › Video components shows each one's
+  version and whether it's up to date, by comparing the checksum of what was installed with
+  the one each project publishes for its newest release. Update buttons appear only when
+  there's something newer ("Update to 2026.11.23"); otherwise there's a quiet Reinstall. The
+  check runs when you open that section (the answer is kept for six hours) or when you press
+  Check for updates.
+- **Fixed:** updating Deno on Windows failed with "isn't listed in the release's checksum
+  file". Deno publishes Windows checksums in PowerShell's format, which Glutton now reads.
+
 ## 2.8.0
 
 - **Streams in pieces, tuned like connections.** HLS playlists and now DASH fragment lists (some

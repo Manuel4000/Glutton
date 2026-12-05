@@ -326,11 +326,38 @@ dialog::backdrop { background: rgba(10, 11, 10, .55); }
 .dlg-foot { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 14px 22px; border-top: 1px solid var(--rule); }
 .sheet { margin: 0 0 0 auto; height: 100vh; max-height: 100vh; width: min(520px, 100vw); border-radius: 0; border-width: 0 0 0 1.5px; }
 .sheet .dlg-body { max-height: calc(100vh - 140px); }
-.set-sec { padding: 16px 0; border-top: 1px solid var(--rule); display: grid; grid-template-columns: 1fr 1fr; gap: 12px 14px; }
-.set-sec:first-child { border-top: 0; padding-top: 4px; }
-.set-sec h4 { grid-column: 1 / -1; margin: 0; font: 400 var(--s4)/1.1 var(--display); }
-.set-sec .note { grid-column: 1 / -1; margin: -4px 0 0; font-size: var(--s1); color: var(--text-2); }
+/* Settings: a rail of sections, each with a one-line readout of its state, and one section at a time */
+#settings { width: min(920px, 100vw); max-width: 100vw; }
+#settings form { display: grid; grid-template-rows: auto minmax(0, 1fr) auto; height: 100%; }
+.set-wrap { display: grid; grid-template-columns: 236px minmax(0, 1fr); min-height: 0; border-top: 1px solid var(--rule); }
+.set-rail { overflow: auto; padding: 8px 0 16px; background: var(--paper-lo); border-right: 1px solid var(--rule); }
+.set-tab { display: block; width: 100%; text-align: left; border: 0; background: none; color: var(--text); padding: 11px 20px 11px 22px; position: relative; cursor: pointer; font: inherit; }
+.set-tab b { display: block; font: 400 var(--s4)/1.15 var(--display); }
+.set-tab small { display: block; margin-top: 3px; font-size: var(--s1); line-height: 1.3; color: var(--text-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-height: 1.3em; }
+.set-tab:hover { background: rgba(17, 19, 17, .07); }
+.set-tab[aria-selected=true] { background: var(--text); color: var(--page); }
+.set-tab[aria-selected=true] small { color: var(--page); opacity: .78; }
+.set-tab:focus-visible { outline: 2px solid var(--gold); outline-offset: -3px; }
+.set-tab.flag b::after { content: ""; display: inline-block; width: 7px; height: 7px; margin-left: 8px; border-radius: 50%; background: var(--gold); vertical-align: 3px; box-shadow: 0 0 0 1.5px var(--text); }
+.set-panes { overflow: auto; min-height: 0; }
+.set-sec { padding: 22px 28px 30px; display: grid; grid-template-columns: 1fr 1fr; gap: 14px 16px; align-content: start; max-width: 640px; }
+.set-sec h4 { grid-column: 1 / -1; margin: 0 0 2px; font: 400 var(--s5)/1.1 var(--display); }
+.set-sec .note { grid-column: 1 / -1; margin: -2px 0 0; font-size: var(--s1); line-height: 1.5; color: var(--text-2); max-width: 66ch; }
 .set-sec .full { grid-column: 1 / -1; }
+.learn-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 12px; }
+.set-dirty { font-size: var(--s1); color: var(--text-2); }
+.set-dirty::before { content: ""; display: inline-block; width: 7px; height: 7px; margin-right: 7px; border-radius: 50%; background: var(--gold); vertical-align: 0; box-shadow: 0 0 0 1.5px var(--text); }
+.upd-bar { display: flex; align-items: center; justify-content: space-between; gap: 8px 12px; flex-wrap: wrap; padding: 10px 0 0; border-top: 1.5px solid var(--text); font-size: var(--s1); color: var(--text-2); }
+@media (prefers-color-scheme: dark) { .set-tab:hover { background: rgba(169, 208, 189, .07); } }
+@media (max-width: 700px) {
+  .set-wrap { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); }
+  .set-rail { display: flex; overflow-x: auto; padding: 0; border-right: 0; border-bottom: 1px solid var(--rule); scrollbar-width: none; }
+  .set-tab { flex: none; width: auto; padding: 12px 14px; }
+  .set-tab b { font-size: var(--s3); white-space: nowrap; }
+  .set-tab small { display: none; }
+  .set-sec { padding: 18px 18px 26px; }
+}
+@media (max-width: 560px) { .set-sec { grid-template-columns: minmax(0, 1fr); } }
 .tokenbox { display: flex; gap: 8px; }
 .tokenbox input { flex: 1; }
 .pick-tools { display: flex; flex-wrap: wrap; gap: 8px 10px; align-items: center; padding: 0 22px 10px; }
@@ -361,13 +388,21 @@ dialog::backdrop { background: rgba(10, 11, 10, .55); }
 .q-wait { padding: 30px 22px 34px; font: italic 400 var(--s4)/1.3 var(--display); color: var(--text-2); }
 @media (prefers-color-scheme: dark) { .q-row input, .pick-row input { accent-color: var(--gold); } }
 /* Helpers */
-.helper { grid-column: 1 / -1; display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px 14px; align-items: center; padding: 10px 0; border-top: 1px solid var(--rule); }
+.helper { grid-column: 1 / -1; display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 3px 14px; align-items: center; padding: 14px 0; border-top: 1px solid var(--rule); }
 .helper:first-of-type { border-top: 0; }
+.helper .nm { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; }
 .helper b { font: 400 var(--s4)/1.1 var(--display); }
+.helper .ver { font-size: var(--s1); color: var(--text-2); font-variant-numeric: tabular-nums; }
 .helper p { grid-column: 1; margin: 0; font-size: var(--s1); color: var(--text-2); }
-.helper .st { grid-column: 1; font-size: var(--s1); }
+.helper .st { grid-column: 1; font-size: var(--s2); font-weight: 600; color: var(--text-2); }
+.helper .st::before { content: ""; display: inline-block; width: 7px; height: 7px; margin-right: 7px; border-radius: 50%; background: currentColor; vertical-align: 1px; }
 .helper .st.ok { color: var(--ok); } .helper .st.no { color: var(--danger); }
-.helper .btn { grid-column: 2; grid-row: 1 / span 3; }
+.helper .st.new::before { background: var(--gold); box-shadow: 0 0 0 1.5px var(--text); }
+.helper .st.new { color: var(--text); }
+.helper .st.busy::before { animation: pulse 1s ease-in-out infinite alternate; }
+@keyframes pulse { from { opacity: .25; } }
+.helper .err { grid-column: 1; font-size: var(--s1); color: var(--danger); overflow-wrap: anywhere; }
+.helper .btn { grid-column: 2; grid-row: 1 / span 4; }
 .folder { grid-column: 1 / -1; display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 2px 14px; align-items: center; padding: 8px 0; border-top: 1px solid var(--rule); }
 .folder:first-child { border-top: 0; }
 .folder b { font-size: var(--s2); font-weight: 600; }
@@ -407,7 +442,6 @@ dialog::backdrop { background: rgba(10, 11, 10, .55); }
   .cols { grid-template-columns: 1fr; }
   .f-head { flex-direction: column; }
   .f-actions { justify-content: flex-start; }
-  .set-sec { grid-template-columns: 1fr; }
   .welcome h1 { font-size: 64px; }
 }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; animation: none !important; } }
@@ -513,33 +547,44 @@ dialog::backdrop { background: rgba(10, 11, 10, .55); }
 <dialog id="settings" class="sheet" aria-labelledby="setTitle">
   <form method="dialog" id="setForm">
     <div class="dlg-head"><h3 id="setTitle">Settings</h3><button class="btn ghost" value="cancel">Close</button></div>
-    <div class="dlg-body">
-      <div class="set-sec">
+    <div class="set-wrap">
+      <div class="set-rail" role="tablist" aria-orientation="vertical" aria-label="Settings sections">
+        <button type="button" role="tab" class="set-tab" id="tab-where" aria-controls="pane-where" data-pane="where"><b>Where it goes</b><small id="sum-where"></small></button>
+        <button type="button" role="tab" class="set-tab" id="tab-appetite" aria-controls="pane-appetite" data-pane="appetite"><b>Appetite</b><small id="sum-appetite"></small></button>
+        <button type="button" role="tab" class="set-tab" id="tab-networks" aria-controls="pane-networks" data-pane="networks"><b>Networks</b><small id="sum-networks"></small></button>
+        <button type="button" role="tab" class="set-tab" id="tab-smarts" aria-controls="pane-smarts" data-pane="smarts"><b>Smarts</b><small id="sum-smarts"></small></button>
+        <button type="button" role="tab" class="set-tab" id="tab-torrents" aria-controls="pane-torrents" data-pane="torrents"><b>Torrents</b><small id="sum-torrents"></small></button>
+        <button type="button" role="tab" class="set-tab" id="tab-video" aria-controls="pane-video" data-pane="video"><b>Video components</b><small id="sum-video"></small></button>
+        <button type="button" role="tab" class="set-tab" id="tab-identity" aria-controls="pane-identity" data-pane="identity"><b>Browser &amp; identity</b><small id="sum-identity"></small></button>
+        <button type="button" role="tab" class="set-tab" id="tab-about" aria-controls="pane-about" data-pane="about"><b>About Glutton</b><small id="sum-about"></small></button>
+      </div>
+      <div class="set-panes" id="setPanes">
+      <section class="set-sec" role="tabpanel" id="pane-where" aria-labelledby="tab-where" hidden>
         <h4>Where it goes</h4>
         <div class="field full"><label for="sDir">Download folder</label><input type="text" id="sDir"></div>
         <div class="field"><label for="sActive">Downloads at once</label><input type="number" id="sActive" min="1" max="20"></div>
         <div class="field"><label for="sLimit">Total speed limit</label><input type="text" id="sLimit" placeholder="None (e.g. 20M)"></div>
-      </div>
-      <div class="set-sec">
+      </section>
+      <section class="set-sec" role="tabpanel" id="pane-appetite" aria-labelledby="tab-appetite" hidden>
         <h4>Appetite</h4>
         <div class="field"><label for="sGreed">Mode</label><select id="sGreed"><option value="polite">Nibble — gentle</option><option value="fast">Feast — balanced</option><option value="greedy">Gorge — everything on offer</option></select></div>
         <div class="field"><label for="sMax">Max connections per file</label><input type="number" id="sMax" min="0" max="256" placeholder="From appetite"></div>
         <div class="field"><label for="sInit">Starting connections</label><input type="number" id="sInit" min="0" max="256" placeholder="From appetite"></div>
-        <label class="check" style="align-self:end"><input type="checkbox" id="sLearn"> Remember what works best for each site</label>
+        <div class="full learn-row"><label class="check"><input type="checkbox" id="sLearn"> Remember what works best for each site</label><button type="button" class="btn ghost" id="forget">Forget what it learned</button></div>
         <p class="note">Leave connections empty to follow the appetite: Nibble 8, Feast 32, Gorge 128. Glutton adds connections while speed keeps rising and backs off when servers say no.</p>
-      </div>
-      <div class="set-sec">
+      </section>
+      <section class="set-sec" role="tabpanel" id="pane-networks" aria-labelledby="tab-networks" hidden>
         <h4>Networks</h4>
         <p class="note full">Connected to more than one network — Wi-Fi and Ethernet, or a phone plugged in? Tick two or more and Glutton uses them together: each connection goes over whichever network is delivering more, and their speeds add up. Mobile data may cost you.</p>
         <div id="netBox" class="full" style="display:grid;grid-template-columns:1fr"></div>
-      </div>
-      <div class="set-sec">
+      </section>
+      <section class="set-sec" role="tabpanel" id="pane-smarts" aria-labelledby="tab-smarts" hidden>
         <h4>Smarts</h4>
         <label class="check full"><input type="checkbox" id="sHunt"> Hunt for mirrors, published checksums and faster server addresses</label>
         <label class="check full"><input type="checkbox" id="sDedup"> Reuse identical files I already have instead of downloading again</label>
         <label class="check full"><input type="checkbox" id="sExtract"> Unpack .zip and .tar archives when they finish</label>
-      </div>
-      <div class="set-sec">
+      </section>
+      <section class="set-sec" role="tabpanel" id="pane-torrents" aria-labelledby="tab-torrents" hidden>
         <h4>Torrents</h4>
         <div class="field"><label for="sUp">Upload limit</label><input type="text" id="sUp" placeholder="None (e.g. 500K)"></div>
         <div class="field"><label for="sRatio">Keep sharing until ratio</label><input type="number" id="sRatio" min="0" step="0.1" placeholder="0 — stop when done"></div>
@@ -547,8 +592,8 @@ dialog::backdrop { background: rgba(10, 11, 10, .55); }
         <label class="check" style="align-self:end"><input type="checkbox" id="sUPnP"> Open my router port (UPnP)</label>
         <p class="note" id="btInfo"></p>
         <div class="full"><button type="button" class="btn" id="magnetHandler">Open magnet links with Glutton</button></div>
-      </div>
-      <div class="set-sec">
+      </section>
+      <section class="set-sec" role="tabpanel" id="pane-video" aria-labelledby="tab-video" hidden>
         <h4>Video components</h4>
         <div class="field full"><label for="sQuality">Quality when you just press Download</label><select id="sQuality">
           <option value="auto">Best that plays everywhere — MP4, up to 1080p</option>
@@ -557,25 +602,27 @@ dialog::backdrop { background: rgba(10, 11, 10, .55); }
           <option value="audio">Sound only — M4A</option><option value="mp3">Sound only — MP3</option>
         </select></div>
         <p class="note">Video pages (YouTube and the many other sites yt-dlp reads) need three free components. Glutton installs them itself the first time you download a video, from each project’s official releases, checked against the published checksums, into its own folder. Its own copies are used before any on your system.</p>
+        <div class="full upd-bar"><span id="updWhen" aria-live="polite"></span><button type="button" class="btn" id="updCheck">Check for updates</button></div>
         <div id="helpersBox" class="full" style="display:grid;grid-template-columns:1fr"></div>
-        <div class="full" style="display:flex;flex-wrap:wrap;gap:8px;align-items:center"><button type="button" class="btn gold" id="installAll" hidden>Install all</button><button type="button" class="btn" id="checkTools">Check components</button><button type="button" class="btn ghost" id="copyReport" hidden>Copy report</button></div>
+        <div class="full" style="display:flex;flex-wrap:wrap;gap:8px;align-items:center"><button type="button" class="btn gold" id="installAll" hidden>Install all</button><button type="button" class="btn ghost" id="checkTools">Test that they run</button><button type="button" class="btn ghost" id="copyReport" hidden>Copy report</button></div>
         <pre id="checkOut" class="full" hidden style="margin:0;white-space:pre-wrap;font:12px/1.5 ui-monospace,Menlo,Consolas,monospace;background:var(--page);border:1px solid var(--rule);border-radius:var(--r-sm);padding:10px;max-height:220px;overflow:auto"></pre>
-      </div>
-      <div class="set-sec">
+      </section>
+      <section class="set-sec" role="tabpanel" id="pane-identity" aria-labelledby="tab-identity" hidden>
         <h4>Browser &amp; identity</h4>
         <div class="field full"><label for="sToken">Browser extension key</label><div class="tokenbox"><input type="text" id="sToken" readonly><button type="button" class="btn" id="copyToken">Copy</button></div></div>
         <div class="field full"><label for="sUA">Browser identity (User-Agent)</label><input type="text" id="sUA" spellcheck="false"></div>
         <div class="field full"><label for="sProxy">Proxy</label><input type="text" id="sProxy" spellcheck="false" placeholder="Your system's setting (or http://host:port, socks5://host:port, direct)"></div>
         <p class="note full">Downloads, video pages and torrent trackers go through it; torrent peers connect directly. With a proxy, Glutton doesn't hunt for server addresses: the proxy picks the route. Use socks5h:// to let the proxy look up names too.</p>
-      </div>
-      <div class="set-sec">
+      </section>
+      <section class="set-sec" role="tabpanel" id="pane-about" aria-labelledby="tab-about" hidden>
         <h4>About Glutton</h4>
         <p class="note" id="aboutLine"></p>
         <div id="foldersBox" class="full" style="display:grid;grid-template-columns:1fr"></div>
         <p class="note">Glutton writes only to your download folder and these folders. To remove it completely, delete the program and then these folders.</p>
+      </section>
       </div>
     </div>
-    <div class="dlg-foot"><button type="button" class="btn ghost" id="forget">Forget learned sites</button><button class="btn gold" value="save">Save</button></div>
+    <div class="dlg-foot"><span id="setDirty" class="set-dirty" hidden>Unsaved changes</span><span></span><button class="btn gold" value="save">Save</button></div>
   </form>
 </dialog>
 
@@ -1578,7 +1625,10 @@ function connect() {
     for (const d of latest) { const p = prev.get(d.id); if (p && p !== "completed" && p !== "seeding" && (d.status === "completed" || d.status === "seeding")) notifyDone(d); }
     renderMouth(lastStats); renderTotals(lastStats); renderList(); renderFocus();
     const tk = JSON.stringify((lastStats.tools || []).map((t) => [t.name, !!t.path, t.fetching, Math.round((t.progress || 0) * 50), t.error]));
-    if (tk !== toolsKey) { toolsKey = tk; if (lastVideo) preview(); if ($("settings").open) renderHelpers(); }
+    if (tk !== toolsKey) {
+      let wasBusy = false; try { wasBusy = JSON.parse(toolsKey || "[]").some((x) => x[2]); } catch (e) {} toolsKey = tk; if (lastVideo) preview();
+      if ($("settings").open) { renderHelpers(); summarize(); if (wasBusy && !(lastStats.tools || []).some((t) => t.fetching) && setPane === "video") checkUpdates(false); }
+    }
   };
   es.onerror = () => { es.close(); $("totalSub").textContent = "Reconnecting to Glutton…"; setTimeout(connect, retry); retry = Math.min(retry * 2, 8000); };
 }
@@ -1614,7 +1664,7 @@ function notifyDone(d) { toast(`Eaten: ${d.filename}`); try { if (document.hidde
 /* ===== settings ===== */
 const rateStr = (n) => (n > 0 ? (n / 1048576 >= 1 ? (n / 1048576).toFixed(1).replace(/\.0$/, "") + "M" : Math.round(n / 1024) + "K") : "");
 function parseRate(s) { s = s.trim().toUpperCase().replace(/B(\/S)?$/, ""); if (!s) return 0; const m = s.match(/^([\d.]+)\s*([KMG]?)$/); if (!m) return null; return Math.round(+m[1] * { "": 1, K: 1024, M: 1048576, G: 1073741824 }[m[2]]); }
-async function openSettings() {
+async function openSettings(pane) {
   try {
     const s = await api("GET", "/api/settings");
     $("sDir").value = s.downloadDir; $("sActive").value = s.maxActive; $("sMax").value = s.maxConns || ""; $("sInit").value = s.initConns || "";
@@ -1624,26 +1674,94 @@ async function openSettings() {
     $("sEnc").value = s.encryption || "prefer"; $("sUPnP").checked = !!s.upnp; $("sHunt").checked = !!s.hunt; $("sDedup").checked = !!s.dedup; $("sExtract").checked = !!s.autoExtract;
     const bt = lastStats.bt;
     $("btInfo").textContent = bt ? `Listening on port ${bt.port}${bt.extIP ? ` at ${bt.extIP}` : ""}. Router: ${bt.upnp}. DHT: ${bt.dhtNodes} nodes. Local network discovery: ${bt.lsd || "off"}. Port, encryption and router changes apply after a restart.` : "The torrent engine starts with your first torrent. Encryption and router changes apply after a restart.";
-    $("settings").showModal();
+    $("setDirty").hidden = true; summarize();
+    $("settings").showModal(); showPane(pane || setPane, false);
   } catch (e) { toast(e.message); }
 }
+let setPane = "where";
+try { setPane = localStorage.getItem("glutton.setPane") || setPane; } catch (e) {}
+const railTabs = () => [...document.querySelectorAll(".set-tab")];
+function showPane(k, focus) {
+  if (!$("pane-" + k)) k = "where";
+  setPane = k; try { localStorage.setItem("glutton.setPane", k); } catch (e) {}
+  for (const t of railTabs()) { const on = t.dataset.pane === k; t.setAttribute("aria-selected", on); t.tabIndex = on ? 0 : -1; $("pane-" + t.dataset.pane).hidden = !on; if (on && focus) t.focus(); if (on) t.scrollIntoView({ block: "nearest", inline: "nearest" }); }
+  $("setPanes").scrollTop = 0;
+  if (k === "video") checkUpdates(false);
+}
+for (const t of railTabs()) t.addEventListener("click", () => showPane(t.dataset.pane, false));
+document.querySelector(".set-rail").addEventListener("keydown", (e) => {
+  const tabs = railTabs(), i = tabs.findIndex((t) => t.dataset.pane === setPane);
+  const j = { ArrowDown: i + 1, ArrowRight: i + 1, ArrowUp: i - 1, ArrowLeft: i - 1, Home: 0, End: tabs.length - 1 }[e.key];
+  if (j == null) return; e.preventDefault(); showPane(tabs[(j + tabs.length) % tabs.length].dataset.pane, true);
+});
+const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
+// Each section's one-line readout in the rail, from what's in the form right now.
+function summarize() {
+  const set = (k, text, flag) => { $("sum-" + k).textContent = text; $("tab-" + k).classList.toggle("flag", !!flag); };
+  const dir = $("sDir").value.trim().replace(/[\\/]+$/, ""), lim = $("sLimit").value.trim();
+  set("where", `${dir.split(/[\\/]/).pop() || dir || "Not set"}, ${+$("sActive").value || 0} at once`);
+  set("appetite", `${(APPETITE[$("sGreed").value] || ["Custom"])[0]}${lim ? `, capped at ${lim}/s` : ""}`);
+  const nets = document.querySelectorAll(".netPick").length, on = document.querySelectorAll(".netPick:checked").length;
+  set("networks", !nets ? "" : on >= 2 ? `Using ${on} together` : nets >= 2 ? `${plural(nets, "network", "networks")}, one in use` : "One network connected");
+  const smart = ["sHunt", "sDedup", "sExtract"].filter((id) => $(id).checked).length;
+  set("smarts", smart === 3 ? "All three on" : smart ? `${smart} of 3 on` : "All off");
+  const up = $("sUp").value.trim(), ratio = +$("sRatio").value || 0;
+  set("torrents", `${up ? `Uploads capped at ${up}/s` : "Uploads unlimited"}${ratio ? `, until ratio ${ratio}` : ""}`);
+  const tools = lastStats.tools || [], missing = tools.filter((t) => !t.path).length, ups = updates ? Object.values(updates).filter((u) => u.status === "update").length : 0;
+  set("video", missing ? `${missing} to install` : ups ? plural(ups, "update ready", "updates ready") : updates ? "Up to date" : "Installed", missing || ups);
+  const px = $("sProxy").value.trim();
+  set("identity", !px ? "System proxy setting" : px === "direct" ? "No proxy" : `Through ${px.replace(/^[a-z0-9]+:\/\//i, "").replace(/^[^@]*@/, "")}`);
+  set("about", aboutVersion ? `Version ${aboutVersion}` : "");
+}
+$("setForm").addEventListener("input", () => { $("setDirty").hidden = false; summarize(); });
+$("setForm").addEventListener("change", () => { $("setDirty").hidden = false; summarize(); });
+
+// Component updates: asked for when the Video components pane opens (the answer is kept for six hours) or on request.
+let updates = null, updatesAt = 0, updatesErr = "", updatesBusy = null;
+function checkUpdates(force) {
+  if (updatesBusy) return updatesBusy;
+  updatesErr = "";
+  updatesBusy = (async () => {
+    try { const r = await api("GET", "/api/tools/updates" + (force ? "?force=1" : "")); updates = Object.fromEntries((r.tools || []).map((u) => [u.name, u])); updatesAt = Date.parse(r.checkedAt) || Date.now(); }
+    catch (e) { updatesErr = e.message; }
+    finally { updatesBusy = null; renderHelpers(); summarize(); }
+  })();
+  renderHelpers();
+  return updatesBusy;
+}
+$("updCheck").addEventListener("click", () => checkUpdates(true));
 function renderHelpers() {
   const box = $("helpersBox"); if (!box) return; box.replaceChildren();
-  for (const t of lastStats.tools || []) {
-    const row = el("div", "helper"), name = el("b", "", t.name);
-    let st, cls = "ok";
-    if (t.fetching) st = `Installing… ${Math.round((t.progress || 0) * 100)}%${t.size ? ` of ${bytes(t.size)}` : ""}`;
-    else if (t.path) st = t.from === "glutton" ? "Installed — Glutton’s own copy" : `Using the copy on this computer${t.from.includes("Node") ? " (Node.js)" : ""}`;
-    else { st = t.error ? `Couldn’t install it: ${t.error}` : `Not installed yet — about ${t.approxMB || "?"} MB`; cls = "no"; }
-    if (t.error && t.path) st += ` · last update failed: ${t.error}`;
-    row.append(name, el("p", "", t.purpose), el("span", "st " + cls, st));
+  const tools = lastStats.tools || [];
+  for (const t of tools) {
+    const u = updates && updates[t.name], row = el("div", "helper"), nm = el("div", "nm");
+    nm.append(el("b", "", t.name)); if (t.path && u && u.installed) nm.append(el("span", "ver", u.installed));
+    let st, cls = "";
+    if (t.fetching) { st = `Installing… ${Math.round((t.progress || 0) * 100)}%${t.size ? ` of ${bytes(t.size)}` : ""}`; cls = "busy"; }
+    else if (!t.path) { st = t.error ? "Couldn’t install it" : `Not installed yet, about ${t.approxMB || "?"} MB`; cls = "no"; }
+    else if (u && u.status === "current") { st = "Up to date"; cls = "ok"; }
+    else if (u && u.status === "update") { st = u.latest ? `${u.latest} is out` : "A newer build is out"; cls = "new"; }
+    else if (u && u.status === "system") st = u.note || "This computer’s own copy";
+    else if (u && (u.status === "unknown" || u.status === "error")) st = u.note;
+    else if (updatesBusy) { st = "Checking for updates…"; cls = "busy"; }
+    else st = t.from === "glutton" ? "Installed, Glutton’s own copy" : `Using the copy on this computer${t.from.includes("Node") ? " (Node.js)" : ""}`;
+    row.append(nm, el("p", "", t.purpose), el("span", "st " + cls, st));
+    if (t.error) row.append(el("span", "err", t.path ? `Last update failed: ${t.error}` : t.error));
     if (!t.fetching && t.canFetch) {
-      const label = !t.path ? (t.error ? "Try again" : "Install") : t.from === "glutton" ? "Update" : "Use Glutton’s own";
-      const b = el("button", "btn " + (t.path ? "" : "gold"), label); b.type = "button"; b.title = t.path && t.from !== "glutton" ? "Install a fresh copy for Glutton; it’s used instead of the one on your system" : ""; b.onclick = () => getHelpers([t.name]); row.append(b);
+      let label = "Reinstall", kind = "ghost";
+      if (!t.path) [label, kind] = [t.error ? "Try again" : "Install", "gold"];
+      else if (t.from !== "glutton") [label, kind] = ["Use Glutton’s own", ""];
+      else if (u && u.status === "update") [label, kind] = [u.latest ? `Update to ${u.latest}` : "Update", "gold"];
+      else if (u && u.status === "unknown") [label, kind] = ["Update", ""];
+      const b = el("button", "btn " + kind, label); b.type = "button";
+      b.title = t.path && t.from !== "glutton" ? "Install a fresh copy for Glutton; it’s used instead of the one on your system" : label === "Reinstall" ? "Download the newest release again" : "";
+      b.onclick = () => getHelpers([t.name]); row.append(b);
     } else if (!t.path && !t.fetching && t.hint) row.append(el("p", "", t.hint));
     box.append(row);
   }
-  $("installAll").hidden = !(lastStats.tools || []).some((t) => !t.path && t.canFetch && !t.fetching);
+  $("installAll").hidden = !tools.some((t) => !t.path && t.canFetch && !t.fetching);
+  $("updWhen").textContent = updatesBusy ? "Looking at each project’s newest release…" : updatesErr ? `Couldn’t check: ${updatesErr}` : updatesAt ? `Checked ${ago(updatesAt)}` : "";
+  $("updCheck").disabled = !!updatesBusy;
 }
 $("installAll").addEventListener("click", () => getHelpers());
 async function renderNetworks() {
@@ -1660,12 +1778,15 @@ async function renderNetworks() {
       b.onclick = async () => { info.textContent = `${base} · testing…`; try { const t = await api("POST", "/api/networks/test", { name: n.name }); info.textContent = `${base} · ${t.error ? `no internet: ${t.error}` : `reaches the internet in ${t.ms} ms`}`; } catch (e) { info.textContent = `${base} · ${e.message}`; } };
       const left = el("div"); left.append(lab, el("br"), info); row.append(left, b); box.append(row);
     }
+    summarize();
   } catch (e) { box.append(el("p", "note", e.message)); }
 }
+let aboutVersion = "";
 async function renderAbout() {
   try {
     const a = await api("GET", "/api/about"), box = $("foldersBox"); box.replaceChildren();
-    $("aboutLine").textContent = `Version ${a.version}. MIT License. No account, no tracking, no update checks.`;
+    aboutVersion = a.version; summarize();
+    $("aboutLine").textContent = `Version ${a.version}. MIT License. No account, no tracking. Glutton looks for component updates only when you open Video components.`;
     for (const { name, path } of a.folders || []) {
       const row = el("div", "folder"), b = el("button", "btn", "Open"); b.type = "button";
       b.onclick = async () => { try { await api("POST", "/api/folders/open", { name }); } catch (e) { toast(e.message); } };

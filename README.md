@@ -326,8 +326,10 @@ private and members-only ones, won't download. Only take what you have the right
 When it's done, it stops by default. To keep sharing, set a ratio in Settings; private trackers
 expect it and ban accounts that don't.
 
-**Does it phone home?** No. No account, no telemetry, no update checks. It only contacts what you
-ask it to download, and, once, the official release pages of its video components. See
+**Does it phone home?** No. No account, no telemetry, and it never checks for updates to itself.
+It only contacts what you ask it to download, and the official release pages of its video
+components: once to install them, and when you open Settings › Video components to see whether
+they're current. See
 [SECURITY.md](SECURITY.md).
 
 ## How it compares

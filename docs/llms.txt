@@ -17,7 +17,7 @@ Key facts:
 - Other features: remote zip extraction ("Zip X-ray"), link grabber, URL patterns, automatic mirrors (RFC 6249, Metalink) and checksums (RFC 9530, SHA256SUMS), self-repair with piece hashes, play while downloading, "Copy as cURL" for downloads behind a login, browser extension for Chrome, Edge, Brave and Firefox.
 - Video: YouTube, Vimeo, Twitch, SoundCloud, X, Reddit, Bandcamp and the many other sites yt-dlp reads, playlists too, up to 8K, or audio as M4A/MP3, via yt-dlp, Deno and ffmpeg, which Glutton installs and verifies itself. Streams that come in pieces (HLS .m3u8 or DASH) are fetched with Glutton's own engine, many pieces at a time (adaptive, 8 to 64, backing off on HTTP 429), AES-128 decrypted, stragglers raced, then joined into an MP4. Sign-in-only videos and DRM are not supported.
 - Proxies: HTTP, HTTPS and SOCKS5 (socks5h for remote DNS), in Settings or with --proxy.
-- Privacy: no telemetry, no account, no update checks; listens only on localhost with a per-request key.
+- Privacy: no telemetry, no account, no self-update checks (video components are checked only when their settings are opened); listens only on localhost with a per-request key.
 
 ## Docs
 

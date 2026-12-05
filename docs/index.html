@@ -87,7 +87,7 @@
         {
           "@type": "Question",
           "name": "Does Glutton collect data or phone home?",
-          "acceptedAnswer": { "@type": "Answer", "text": "No. Glutton has no telemetry, no account and no update checks. It only contacts what you ask it to download and, once, the official release pages of its video components. It listens only on your own computer and runs without administrator rights." }
+          "acceptedAnswer": { "@type": "Answer", "text": "No. Glutton has no telemetry, no account and never checks for updates to itself. It only contacts what you ask it to download and the official release pages of its video components: once to install them, and when you open their settings to see whether they are current. It listens only on your own computer and runs without administrator rights." }
         },
         {
           "@type": "Question",
@@ -446,7 +446,7 @@ glutton serve --listen 0.0.0.0:7171             # no window, for a home server</
     <h2 id="faq">Questions</h2>
     <div class="faq">
       <details><summary>Is Glutton free?</summary><p>Yes. It's open source under the MIT license, with no paid version, no account and no ads.</p></details>
-      <details><summary>Does it collect data or phone home?</summary><p>No telemetry, no account, no update checks. It only contacts what you ask it to download and, once, the official release pages of its video components. It listens only on your own computer and runs without administrator rights.</p></details>
+      <details><summary>Does it collect data or phone home?</summary><p>No telemetry, no account, and it never checks for updates to itself. It only contacts what you ask it to download and the official release pages of its video components: once to install them, and when you open their settings to see whether they are current. It listens only on your own computer and runs without administrator rights.</p></details>
       <details><summary>Isn't 128 connections rude to servers?</summary><p>A little. But everything Glutton does is plain HTTP that servers already offer. When a server says stop with a 429 or 503, Glutton settles at exactly the number it was allowed and waits as long as it's told. If you'd rather be a guest than a glutton, choose the Nibble appetite.</p></details>
       <details><summary>Can it download torrents and magnet links?</summary><p>Yes. Its BitTorrent client handles magnets, HTTP and UDP trackers, the DHT, peer exchange, local peer discovery, web seeds and encryption, and lets you pick individual files.</p></details>
       <details><summary>Can it download YouTube and other videos?</summary><p>Yes: YouTube, Vimeo, Twitch, SoundCloud, X and the many other sites yt-dlp reads, playlists too, up to 8K, or sound only. For any other page, Look for a video asks yt-dlp. It installs yt-dlp, Deno and ffmpeg itself and checks each against its published checksum. Videos that need a sign-in won't download.</p></details>

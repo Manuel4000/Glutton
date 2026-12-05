@@ -10,9 +10,10 @@ choose **Report a vulnerability**. Please don't open a public issue for them.
 - **Listens only on your own computer** (`127.0.0.1:7171`) unless you run `glutton serve --listen`
   with another address. Every request needs a random key that only your user account can read;
   requests from other websites are refused, including DNS-rebinding attempts.
-- **Collects nothing.** There is no telemetry, no account and no update check. Glutton contacts
-  the sites you download from, the BitTorrent network for torrents, and the sources below when it
-  installs components.
+- **Collects nothing.** There is no telemetry, no account and no check for updates to Glutton
+  itself. Glutton contacts the sites you download from, the BitTorrent network for torrents, and
+  the sources below when it installs components, or when you open Settings › Video components,
+  to read each one's newest version and published checksum (nothing about you is sent).
 - **Installs YouTube components only from their official releases:** yt-dlp and Deno from their
   GitHub releases, ffmpeg from yt-dlp's FFmpeg builds (Windows) or Martin Riedl's build server
   (macOS, Linux). Each file is checked against the SHA-256 checksum its project publishes before it

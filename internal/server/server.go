@@ -161,6 +161,12 @@ func New(mgr *engine.Manager, dataDir, listen string) *Server {
 		checks, last := s.mgr.CheckTools(r.Context())
 		writeJSON(w, 200, map[string]any{"checks": checks, "lastError": last, "os": runtime.GOOS + "/" + runtime.GOARCH})
 	}))
+	mux.HandleFunc("GET /api/tools/updates", s.auth(func(w http.ResponseWriter, r *http.Request) {
+		ctx, cancel := context.WithTimeout(r.Context(), 90*time.Second)
+		defer cancel()
+		tools, at := s.mgr.ToolUpdates(ctx, r.URL.Query().Get("force") == "1")
+		writeJSON(w, 200, map[string]any{"tools": tools, "checkedAt": at})
+	}))
 	mux.HandleFunc("GET /api/thumb", s.auth(s.thumb))
 	mux.HandleFunc("GET /stream/{id}", s.auth(s.stream))
 	mux.HandleFunc("GET /play/{id}", s.auth(s.play))
