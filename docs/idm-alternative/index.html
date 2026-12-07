@@ -1,0 +1,151 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>A free IDM alternative for Mac, Linux and Windows: Glutton</title>
+<meta name="description" content="Internet Download Manager is Windows-only and paid. Glutton is a free, open-source download manager for Windows, macOS and Linux that speeds up downloads the same way, with automatic connection tuning, plus torrents and video. What carries over from IDM, what doesn't, and how to switch.">
+<link rel="canonical" href="https://manuel4000.github.io/Glutton/idm-alternative/">
+<link rel="icon" type="image/png" href="../favicon.png">
+<link rel="stylesheet" href="../site.css">
+<meta name="theme-color" content="#92C0A6">
+<meta property="og:type" content="article">
+<meta property="og:site_name" content="Glutton">
+<meta property="og:title" content="A free IDM alternative for Mac, Linux and Windows">
+<meta property="og:description" content="Glutton speeds up downloads like IDM does, on every desktop, for free, with torrents and video too.">
+<meta property="og:url" content="https://manuel4000.github.io/Glutton/idm-alternative/">
+<meta property="og:image" content="https://manuel4000.github.io/Glutton/social-preview.png">
+<meta name="twitter:card" content="summary_large_image">
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@graph": [
+    {
+      "@type": "Article",
+      "@id": "https://manuel4000.github.io/Glutton/idm-alternative/#article",
+      "headline": "A free IDM alternative for Mac, Linux and Windows",
+      "description": "How Glutton replaces Internet Download Manager on Windows, macOS and Linux: what carries over, what doesn't, and how to switch.",
+      "datePublished": "2026-12-07",
+      "dateModified": "2026-12-07",
+      "author": { "@type": "Person", "name": "Manuel4000", "url": "https://github.com/Manuel4000" },
+      "publisher": { "@type": "Person", "name": "Manuel4000", "url": "https://github.com/Manuel4000" },
+      "mainEntityOfPage": "https://manuel4000.github.io/Glutton/idm-alternative/",
+      "about": { "@id": "https://manuel4000.github.io/Glutton/#app" }
+    },
+    {
+      "@type": "BreadcrumbList",
+      "itemListElement": [
+        { "@type": "ListItem", "position": 1, "name": "Glutton", "item": "https://manuel4000.github.io/Glutton/" },
+        { "@type": "ListItem", "position": 2, "name": "A free IDM alternative", "item": "https://manuel4000.github.io/Glutton/idm-alternative/" }
+      ]
+    },
+    {
+      "@type": "FAQPage",
+      "mainEntity": [
+        {
+          "@type": "Question",
+          "name": "Is there a free alternative to IDM?",
+          "acceptedAnswer": { "@type": "Answer", "text": "Yes. Glutton is a free, open-source (MIT) download manager for Windows, macOS and Linux that speeds up downloads by splitting each file across many connections, as IDM does, and picks the number of connections automatically. It also downloads torrents, magnet links and video from YouTube and many other sites." }
+        },
+        {
+          "@type": "Question",
+          "name": "Does IDM work on Mac or Linux?",
+          "acceptedAnswer": { "@type": "Answer", "text": "No. Internet Download Manager only supports Windows 7, 8, 10 and 11. On macOS and Linux you need a different download manager, such as Glutton, Free Download Manager, Xtreme Download Manager or AB Download Manager." }
+        },
+        {
+          "@type": "Question",
+          "name": "Is Glutton as fast as IDM?",
+          "acceptedAnswer": { "@type": "Answer", "text": "Both speed up downloads by using several connections at once. The difference is that Glutton finds the right number of connections for each server by itself, up to 128, replaces slow connections and re-splits slow pieces as it goes. On servers that cap each connection, that is where the speed comes from. If your line or the server caps the total speed, no download manager can go faster than that cap." }
+        },
+        {
+          "@type": "Question",
+          "name": "Can Glutton catch downloads from my browser like IDM?",
+          "acceptedAnswer": { "@type": "Answer", "text": "Yes. Glutton's browser extension for Chrome, Edge, Brave and Firefox sends downloads to Glutton and adds Download with Glutton to the right-click menu of every link. If Glutton isn't running, the browser downloads normally. For now the extension is loaded from the release zip rather than installed from a browser store." }
+        }
+      ]
+    }
+  ]
+}
+</script>
+</head>
+<body>
+<header class="top">
+  <div class="wrap">
+    <a class="wordmark" href="../">Glutton</a>
+    <nav aria-label="Pages">
+      <a href="../compare/">Compare</a>
+      <a href="./" aria-current="page">IDM alternative</a>
+      <a href="../how-download-acceleration-works/">How it works</a>
+      <a href="https://github.com/Manuel4000/Glutton">GitHub</a>
+    </nav>
+    <a class="btn" href="https://github.com/Manuel4000/Glutton/releases/latest">Download</a>
+  </div>
+</header>
+
+<main>
+<article class="wrap">
+  <h1>A free IDM alternative for Mac, Linux and Windows</h1>
+  <p class="updated">Updated 7 December 2026, by Glutton's author.</p>
+
+  <p class="answer">Internet Download Manager only runs on Windows and needs a paid license after its 30-day trial. <strong>Glutton</strong> is a free, open-source download manager for Windows, macOS and Linux that speeds up downloads the same way, by splitting each file across many connections, and works out how many connections each server likes by itself. It also does torrents, magnet links and video, which IDM doesn't do or does only partly.</p>
+
+  <h2>What you use IDM for, in Glutton</h2>
+  <div class="table-scroll">
+    <table>
+      <thead><tr><th>In IDM</th><th class="us">In Glutton</th></tr></thead>
+      <tbody>
+        <tr><th scope="row">Faster downloads with several connections</th><td class="us">Yes, and you don't set the number: it keeps doubling connections while the speed rises (up to 128), replaces slow ones, re-splits whichever piece has the most time left, and remembers what each server liked.</td></tr>
+        <tr><th scope="row">Catching downloads in the browser</th><td class="us">Yes, with its extension for Chrome, Edge, Brave and Firefox. Downloads go to Glutton, and every link gets Download with Glutton on its right-click menu. For now you load the extension from the release zip; it isn't in the browser stores yet.</td></tr>
+        <tr><th scope="row">Downloading videos</th><td class="us">Yes: YouTube, Vimeo, Twitch, SoundCloud, X and the many other sites yt-dlp reads, playlists too, up to 8K, or sound only. HLS and DASH streams are fetched many pieces at a time.</td></tr>
+        <tr><th scope="row">Pause and resume</th><td class="us">Yes, including after a restart. It checks that the file hasn't changed on the server before resuming.</td></tr>
+        <tr><th scope="row">Queue: how many download at once</th><td class="us">Yes, in Settings › Where it goes.</td></tr>
+        <tr><th scope="row">Site grabber</th><td class="us">Partly: the link grabber lists every file on a page, grouped by type, with sizes, for you to pick. It doesn't crawl a whole site.</td></tr>
+        <tr><th scope="row">Speed limiter</th><td class="us">Yes.</td></tr>
+        <tr><th scope="row">Downloads that need your login</th><td class="us">Yes: copy the request from your browser's DevTools as cURL and paste it in; the cookies come along.</td></tr>
+        <tr><th scope="row">Scheduler (start at a set time)</th><td class="us">No.</td></tr>
+        <tr><th scope="row">Categories by file type</th><td class="us">No.</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <h2>What Glutton does that IDM doesn't</h2>
+  <ul>
+    <li><strong>Runs on Mac and Linux</strong>, as well as Windows (including ARM PCs).</li>
+    <li><strong>Torrents and magnet links</strong>, with its own BitTorrent client: trackers, DHT, peer exchange, web seeds and encryption.</li>
+    <li><strong>One file out of a remote zip</strong>: it reads a zip's table of contents across the internet and downloads only the files you pick.</li>
+    <li><strong>Every route at once</strong>: every address and CDN edge a server has, mirrors it lists, and even Wi-Fi plus Ethernet or a phone together.</li>
+    <li><strong>Checks the file for you</strong> against whatever checksum the server publishes, while it downloads.</li>
+    <li><strong>Free and open source</strong>, MIT license. No license key, no account, no telemetry.</li>
+  </ul>
+
+  <h2>Switching, in three steps</h2>
+  <ol>
+    <li><a href="https://github.com/Manuel4000/Glutton/releases/latest">Download Glutton</a> for your system and install it. On Windows it installs for your account only, with no administrator prompt.</li>
+    <li>Load the browser extension from <code>Glutton-…-browser-extension.zip</code> on the same page, and paste the key from Glutton's Settings into it.</li>
+    <li>Download something big. Glutton finds the right number of connections for that server and remembers it for next time.</li>
+  </ol>
+  <p>Prefer to compare first? See <a href="../compare/">nine download managers side by side</a>, including IDM, Free Download Manager, JDownloader and XDM.</p>
+
+  <h2>Questions</h2>
+  <div class="faq">
+    <details><summary>Is there a free alternative to IDM?</summary><p>Yes. Glutton is free and open source, runs on Windows, macOS and Linux, and speeds up downloads with many connections as IDM does, choosing the number by itself. It also downloads torrents and video.</p></details>
+    <details><summary>Does IDM work on Mac or Linux?</summary><p>No. IDM supports Windows 7, 8, 10 and 11 only. On a Mac or Linux you need another download manager, such as Glutton, Free Download Manager, XDM or AB Download Manager.</p></details>
+    <details><summary>Is Glutton as fast as IDM?</summary><p>Both speed up downloads with several connections at once. Glutton finds the right number for each server itself, up to 128, and keeps re-splitting slow pieces, which is where the speed comes from on servers that cap each connection. If your line or the server caps the total, no download manager can beat that cap. <a href="../how-download-acceleration-works/">Why, in more detail</a>.</p></details>
+    <details><summary>Can Glutton catch downloads from my browser like IDM?</summary><p>Yes, with its extension for Chrome, Edge, Brave and Firefox. If Glutton isn't running, your browser downloads normally. For now the extension comes in the release zip rather than from a browser store.</p></details>
+  </div>
+
+  <div class="cta">
+    <a class="btn big" href="https://github.com/Manuel4000/Glutton/releases/latest">Download Glutton, free</a>
+    <span class="small">Windows, macOS and Linux. No account, no telemetry.</span>
+  </div>
+</article>
+</main>
+
+<footer>
+  <div class="wrap">
+    <p><a href="../">Glutton</a>: a free, open-source download manager for Windows, Mac and Linux. <a href="https://github.com/Manuel4000/Glutton">Source on GitHub</a>, MIT license.</p>
+    <p><a href="../compare/">Download managers compared</a>, <a href="./">a free IDM alternative</a>, <a href="../how-download-acceleration-works/">how download acceleration works</a>.</p>
+  </div>
+</footer>
+</body>
+</html>

@@ -1,0 +1,147 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>How download managers speed up downloads, and when they can't</title>
+<meta name="description" content="Download managers speed up downloads by fetching different parts of a file over several connections at once with HTTP range requests. Why that works, why a fixed split often doesn't, how many connections to use, and when no download manager can help.">
+<link rel="canonical" href="https://manuel4000.github.io/Glutton/how-download-acceleration-works/">
+<link rel="icon" type="image/png" href="../favicon.png">
+<link rel="stylesheet" href="../site.css">
+<meta name="theme-color" content="#92C0A6">
+<meta property="og:type" content="article">
+<meta property="og:site_name" content="Glutton">
+<meta property="og:title" content="How download managers speed up downloads, and when they can't">
+<meta property="og:description" content="Range requests, per-connection limits, why a fixed split is a lottery, and the one limit no download manager can beat.">
+<meta property="og:url" content="https://manuel4000.github.io/Glutton/how-download-acceleration-works/">
+<meta property="og:image" content="https://manuel4000.github.io/Glutton/social-preview.png">
+<meta name="twitter:card" content="summary_large_image">
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@graph": [
+    {
+      "@type": "TechArticle",
+      "@id": "https://manuel4000.github.io/Glutton/how-download-acceleration-works/#article",
+      "headline": "How download managers speed up downloads, and when they can't",
+      "description": "Range requests, per-connection limits, why a fixed split is a lottery, how many connections to use, and the one limit no download manager can beat.",
+      "datePublished": "2026-12-07",
+      "dateModified": "2026-12-07",
+      "author": { "@type": "Person", "name": "Manuel4000", "url": "https://github.com/Manuel4000" },
+      "publisher": { "@type": "Person", "name": "Manuel4000", "url": "https://github.com/Manuel4000" },
+      "mainEntityOfPage": "https://manuel4000.github.io/Glutton/how-download-acceleration-works/",
+      "about": { "@id": "https://manuel4000.github.io/Glutton/#app" }
+    },
+    {
+      "@type": "BreadcrumbList",
+      "itemListElement": [
+        { "@type": "ListItem", "position": 1, "name": "Glutton", "item": "https://manuel4000.github.io/Glutton/" },
+        { "@type": "ListItem", "position": 2, "name": "How download acceleration works", "item": "https://manuel4000.github.io/Glutton/how-download-acceleration-works/" }
+      ]
+    },
+    {
+      "@type": "FAQPage",
+      "mainEntity": [
+        {
+          "@type": "Question",
+          "name": "Do download accelerators actually work?",
+          "acceptedAnswer": { "@type": "Answer", "text": "Often, yes. Many servers and CDNs limit how fast each single connection can go, and one TCP connection over a long or lossy route often can't fill a fast line. Fetching parts of the file over several connections at once gets around both. They can't help when the total is capped, either by your internet plan or by a server's limit per user." }
+        },
+        {
+          "@type": "Question",
+          "name": "How many connections should a download manager use?",
+          "acceptedAnswer": { "@type": "Answer", "text": "There is no single right number: it depends on the server. Too few leaves speed unused when each connection is capped; too many can trigger the server's limits (HTTP 429) or just split the same total into smaller shares. The reliable approach is to measure: add connections while the total speed keeps rising and stop when it doesn't, which is what Glutton does automatically, up to 128." }
+        },
+        {
+          "@type": "Question",
+          "name": "Why is my download still slow with a download manager?",
+          "acceptedAnswer": { "@type": "Answer", "text": "Usually because the limit is on the total, not on each connection: your internet plan, your Wi-Fi, or a server that caps each user. More connections then just share the same speed. A download manager also can't split a download when the server doesn't support range requests, in which case it uses one connection." }
+        },
+        {
+          "@type": "Question",
+          "name": "Can using many connections get me blocked?",
+          "acceptedAnswer": { "@type": "Answer", "text": "Some servers refuse extra connections or too many requests with HTTP 429 or 503. A well-behaved download manager stops adding connections when that happens and waits as long as the server asks. Glutton does both, and remembers how many connections each server allowed for next time." }
+        }
+      ]
+    }
+  ]
+}
+</script>
+</head>
+<body>
+<header class="top">
+  <div class="wrap">
+    <a class="wordmark" href="../">Glutton</a>
+    <nav aria-label="Pages">
+      <a href="../compare/">Compare</a>
+      <a href="../idm-alternative/">IDM alternative</a>
+      <a href="./" aria-current="page">How it works</a>
+      <a href="https://github.com/Manuel4000/Glutton">GitHub</a>
+    </nav>
+    <a class="btn" href="https://github.com/Manuel4000/Glutton/releases/latest">Download</a>
+  </div>
+</header>
+
+<main>
+<article class="wrap">
+  <h1>How download managers speed up downloads, and when they can't</h1>
+  <p class="updated">Updated 7 December 2026, by Glutton's author.</p>
+
+  <p class="answer">A download manager asks the server for <strong>different parts of the same file over several connections at once</strong>, and writes each part straight into its place in the file. That's faster whenever the limit is on each connection, which is common. It does nothing when the limit is on the total: your internet plan, or a server that caps each user.</p>
+
+  <h2>Asking for part of a file</h2>
+  <p>HTTP lets a client ask for a slice of a file: <code>Range: bytes=0-104857599</code> asks for the first 100 MB, and a server that supports it answers <code>206 Partial Content</code> with just those bytes. Almost every file server and CDN does. Open ten connections, ask each for a tenth, and the file arrives in ten streams at once. If a server doesn't support ranges, a download manager has to fall back to one connection.</p>
+
+  <h2>Why one connection is often slower than your line</h2>
+  <ul>
+    <li><strong>Servers cap each connection.</strong> File hosts and CDNs commonly limit how fast a single connection can go, to share bandwidth between users. Four connections at a 4 MB/s cap get 16 MB/s.</li>
+    <li><strong>Distance.</strong> A TCP connection can only have so much data in flight before it waits for an acknowledgement, so its speed is limited to roughly its window divided by the round-trip time. Across an ocean, one connection may never fill a fast line; several together can.</li>
+    <li><strong>Packet loss.</strong> TCP slows down sharply when packets are lost, and recovers slowly. With several connections, one stalling costs a fraction of the speed instead of all of it.</li>
+    <li><strong>Unlucky routes.</strong> Connections to the same server can take different paths, or land on different machines behind it. Some are simply slower.</li>
+  </ul>
+
+  <h2>Why a fixed split is a lottery</h2>
+  <p>The classic approach cuts the file into a fixed number of equal pieces, one per connection. The download then takes as long as the <em>slowest</em> piece. If one connection lands on a slow route, everyone else finishes and waits for it.</p>
+  <p>In a benchmark of a 400 MB file where 15% of connections land on a slow route, a fixed 8-way split took anywhere from 13 to 171 seconds depending on luck, and a single connection (curl or wget) took 100 seconds. <a href="https://github.com/Manuel4000/Glutton#benchmarks">The benchmark and its scripts</a>.</p>
+
+  <h2>Doing it without the lottery</h2>
+  <p>A download manager can stop betting on the split and keep adjusting it instead. Glutton, for example:</p>
+  <ul>
+    <li><strong>Finds the connection count by measuring.</strong> It doubles connections while the total speed keeps rising (16, 32, 64, 128), then adds them an eighth at a time, and backs off if speed drops. It remembers what each server liked.</li>
+    <li><strong>Re-splits slow pieces.</strong> When a connection finishes, it takes half of whichever piece has the most <em>time</em> left (not the most bytes), so both finish together.</li>
+    <li><strong>Replaces slow connections</strong> that fall far below the others with fresh ones.</li>
+    <li><strong>Races the last bytes</strong> on a second connection and keeps whichever finishes first, so one straggler can't hold up the end.</li>
+    <li><strong>Uses every address the server has</strong>: IPv4 and IPv6, and CDN edges other DNS services point to, measuring which answers fastest.</li>
+  </ul>
+  <p>The same 400 MB download took Glutton 7.6 seconds, against a best possible 6.3.</p>
+
+  <h2>When nothing can help</h2>
+  <p>If the limit is on the total, more connections just share it: twice the connections, each at half the speed. That happens when your internet plan or Wi-Fi is the bottleneck, or when a server caps each user rather than each connection. Download managers can't beat that, whatever their marketing says.</p>
+  <p>You can tell the two apart by measuring the total at different connection counts. If it rises with them, the cap is per connection; if it stays flat, it's a total cap. Glutton does this on its own and says which it found, for example: <q>the total is capped at about 2.9 MB/s; 3 connections and 11 both get it</q>. Then it goes back to fewer connections, for the same speed with less load.</p>
+
+  <h2>Being a good guest</h2>
+  <p>Servers that don't want many connections say so, usually with HTTP 429 (too many requests) or 503. A well-behaved download manager stops adding connections when it hears that, waits as long as the server asks, and doesn't open with a burst it already knows will be refused. Being banned is slower than being polite.</p>
+
+  <h2>Questions</h2>
+  <div class="faq">
+    <details><summary>Do download accelerators actually work?</summary><p>Often, yes. Many servers cap each connection, and one connection over a long or lossy route often can't fill a fast line; several connections get around both. They can't help when the total is capped, by your plan or by a server's limit per user.</p></details>
+    <details><summary>How many connections should a download manager use?</summary><p>It depends on the server. Too few leaves speed unused; too many can trip the server's limits or just split the same total into smaller shares. The reliable way is to measure: add connections while the total rises, stop when it doesn't. Glutton does that automatically, up to 128.</p></details>
+    <details><summary>Why is my download still slow with a download manager?</summary><p>Usually the limit is on the total: your plan, your Wi-Fi, or a server that caps each user. Also, a server that doesn't support range requests can only be downloaded over one connection.</p></details>
+    <details><summary>Can using many connections get me blocked?</summary><p>Some servers refuse extra connections with HTTP 429 or 503. A well-behaved download manager stops adding connections, waits as asked, and remembers the limit for next time. Glutton does all three.</p></details>
+  </div>
+
+  <div class="cta">
+    <a class="btn big" href="https://github.com/Manuel4000/Glutton/releases/latest">Download Glutton, free</a>
+    <span class="small"><a href="../compare/">Or compare download managers first</a>.</span>
+  </div>
+</article>
+</main>
+
+<footer>
+  <div class="wrap">
+    <p><a href="../">Glutton</a>: a free, open-source download manager for Windows, Mac and Linux. <a href="https://github.com/Manuel4000/Glutton">Source on GitHub</a>, MIT license.</p>
+    <p><a href="../compare/">Download managers compared</a>, <a href="../idm-alternative/">a free IDM alternative</a>, <a href="./">how download acceleration works</a>.</p>
+  </div>
+</footer>
+</body>
+</html>

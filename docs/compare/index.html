@@ -1,0 +1,162 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Download managers compared (2026): IDM, FDM, JDownloader, aria2, Gopeed and more</title>
+<meta name="description" content="A side-by-side comparison of nine download managers in 2026: which systems each runs on, what it costs, its license, whether it does torrents and video, how it picks its connection count, and which one fits which job.">
+<link rel="canonical" href="https://manuel4000.github.io/Glutton/compare/">
+<link rel="icon" type="image/png" href="../favicon.png">
+<link rel="stylesheet" href="../site.css">
+<meta name="theme-color" content="#92C0A6">
+<meta property="og:type" content="article">
+<meta property="og:site_name" content="Glutton">
+<meta property="og:title" content="Download managers compared (2026)">
+<meta property="og:description" content="Nine download managers side by side: systems, price, license, torrents, video, connections, and which one fits which job.">
+<meta property="og:url" content="https://manuel4000.github.io/Glutton/compare/">
+<meta property="og:image" content="https://manuel4000.github.io/Glutton/social-preview.png">
+<meta name="twitter:card" content="summary_large_image">
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@graph": [
+    {
+      "@type": "Article",
+      "@id": "https://manuel4000.github.io/Glutton/compare/#article",
+      "headline": "Download managers compared (2026)",
+      "description": "A side-by-side comparison of nine download managers: Glutton, Internet Download Manager, Free Download Manager, JDownloader 2, aria2, Gopeed, Motrix, AB Download Manager and Xtreme Download Manager.",
+      "datePublished": "2026-12-07",
+      "dateModified": "2026-12-07",
+      "author": { "@type": "Person", "name": "Manuel4000", "url": "https://github.com/Manuel4000" },
+      "publisher": { "@type": "Person", "name": "Manuel4000", "url": "https://github.com/Manuel4000" },
+      "mainEntityOfPage": "https://manuel4000.github.io/Glutton/compare/",
+      "about": { "@id": "https://manuel4000.github.io/Glutton/#app" }
+    },
+    {
+      "@type": "BreadcrumbList",
+      "itemListElement": [
+        { "@type": "ListItem", "position": 1, "name": "Glutton", "item": "https://manuel4000.github.io/Glutton/" },
+        { "@type": "ListItem", "position": 2, "name": "Download managers compared", "item": "https://manuel4000.github.io/Glutton/compare/" }
+      ]
+    },
+    {
+      "@type": "FAQPage",
+      "mainEntity": [
+        {
+          "@type": "Question",
+          "name": "What is the best free download manager in 2026?",
+          "acceptedAnswer": { "@type": "Answer", "text": "It depends on the job. For the fastest downloads on Windows, Mac and Linux with torrents and video in one free open-source app, Glutton. For one-click file hosts with premium accounts and captchas, JDownloader 2. For phones as well as desktops, Gopeed. For scripts and servers, aria2. Internet Download Manager is not free and only runs on Windows." }
+        },
+        {
+          "@type": "Question",
+          "name": "Which download managers are open source?",
+          "acceptedAnswer": { "@type": "Answer", "text": "Glutton (MIT), aria2 (GPL), Gopeed (GPLv3), Motrix (MIT), AB Download Manager (Apache-2.0) and Xtreme Download Manager (GPL) are open source. JDownloader 2 is GPLv3 but partly closed source. Free Download Manager has been proprietary freeware since version 5. Internet Download Manager is paid proprietary software." }
+        },
+        {
+          "@type": "Question",
+          "name": "Which download managers also download torrents?",
+          "acceptedAnswer": { "@type": "Answer", "text": "Glutton, Free Download Manager, aria2, Gopeed and Motrix download torrents and magnet links. Internet Download Manager, JDownloader 2, AB Download Manager and Xtreme Download Manager do not." }
+        },
+        {
+          "@type": "Question",
+          "name": "Is there a download manager like IDM for Mac and Linux?",
+          "acceptedAnswer": { "@type": "Answer", "text": "Yes. Glutton, Free Download Manager, Xtreme Download Manager, AB Download Manager, Gopeed and Motrix all run on macOS and Linux and speed up downloads by splitting files across several connections, as IDM does on Windows. Glutton and Gopeed also add BitTorrent." }
+        }
+      ]
+    }
+  ]
+}
+</script>
+</head>
+<body>
+<header class="top">
+  <div class="wrap">
+    <a class="wordmark" href="../">Glutton</a>
+    <nav aria-label="Pages">
+      <a href="./" aria-current="page">Compare</a>
+      <a href="../idm-alternative/">IDM alternative</a>
+      <a href="../how-download-acceleration-works/">How it works</a>
+      <a href="https://github.com/Manuel4000/Glutton">GitHub</a>
+    </nav>
+    <a class="btn" href="https://github.com/Manuel4000/Glutton/releases/latest">Download</a>
+  </div>
+</header>
+
+<main>
+<article class="wrap">
+  <h1>Download managers compared</h1>
+  <p class="updated">Updated 7 December 2026. Written by Glutton's author, so read the Glutton row with that in mind; every fact about the other programs was checked against their own sites and listings this month.</p>
+
+  <p class="answer"><strong>Short answer:</strong> for the fastest downloads on Windows, Mac and Linux with torrents and video in one free app, use Glutton. For file hosts that need premium accounts and captchas, JDownloader 2. For phones too, Gopeed. For scripts and servers, aria2. Internet Download Manager is the best known, but it's paid and Windows-only.</p>
+
+  <div class="table-scroll">
+    <table>
+      <thead>
+        <tr><th>Program</th><th>Runs on</th><th>Price and license</th><th>Torrents</th><th>Video sites</th><th>How many connections</th></tr>
+      </thead>
+      <tbody>
+        <tr class="us"><th scope="row"><a href="../">Glutton</a></th><td>Windows, macOS, Linux</td><td>Free, open source (MIT)</td><td>Yes: magnets, DHT, web seeds</td><td>Yes: YouTube and the many sites yt-dlp reads, HLS and DASH</td><td>Found automatically, up to 128, remembered per server</td></tr>
+        <tr><th scope="row">Internet Download Manager (IDM)</th><td>Windows 7 to 11 only</td><td>Paid after a 30-day trial (one-year or lifetime license), proprietary</td><td>No</td><td>Yes, captured from the browser</td><td>You set it</td></tr>
+        <tr><th scope="row">Free Download Manager (FDM)</th><td>Windows, macOS, Linux, Android</td><td>Free, proprietary (open source only up to version 3.9.7)</td><td>Yes</td><td>Limited; YouTube support was removed in 2021</td><td>You set it</td></tr>
+        <tr><th scope="row">JDownloader 2</th><td>Windows, macOS, Linux (needs Java)</td><td>Free, GPLv3 but partly closed source</td><td>No</td><td>Yes, through its site plugins</td><td>You set it</td></tr>
+        <tr><th scope="row">aria2</th><td>Windows, macOS, Linux, Android (command line)</td><td>Free, open source (GPL)</td><td>Yes, plus Metalink</td><td>No</td><td>You set it; at most 16 per server</td></tr>
+        <tr><th scope="row">Gopeed</th><td>Windows, macOS, Linux, Android, iOS, web, Docker</td><td>Free, open source (GPLv3)</td><td>Yes</td><td>Through extensions</td><td>You set it (16 by default)</td></tr>
+        <tr><th scope="row">Motrix / Motrix Next</th><td>Windows, macOS, Linux</td><td>Free, open source (MIT)</td><td>Yes, through its aria2 engine</td><td>Not a focus</td><td>You set it, within aria2's limits</td></tr>
+        <tr><th scope="row">AB Download Manager</th><td>Windows, macOS, Linux, Android</td><td>Free, open source (Apache-2.0)</td><td>No (HTTP, HTTPS, FTP)</td><td>Media and unencrypted HLS caught in the browser</td><td>You set it</td></tr>
+        <tr><th scope="row">Xtreme Download Manager (XDM)</th><td>Windows, Linux, macOS (from XDM 9)</td><td>Free, open source (GPL)</td><td>No</td><td>Yes, streaming video capture</td><td>You set it</td></tr>
+      </tbody>
+    </table>
+  </div>
+  <p class="note">Motrix Next is the rewrite of Motrix, on Tauri and a maintained aria2 fork. XDM 9 is a rewrite that added the macOS version.</p>
+
+  <h2>Which one for which job</h2>
+  <ul class="picks">
+    <li><b>Speed above all, on any desktop.</b> Glutton. It keeps adding connections while the speed keeps climbing, replaces slow ones, splits whichever piece has the most time left and races the last bytes. Most others use a fixed number you pick.</li>
+    <li><b>Torrents and normal downloads in one app.</b> Glutton, Free Download Manager, Gopeed or Motrix.</li>
+    <li><b>One-click file hosts, premium accounts, captchas, auto-extracting archives.</b> JDownloader 2. That's its specialty, and nothing else here comes close.</li>
+    <li><b>Phones as well as computers.</b> Gopeed (Android and iOS), or Free Download Manager and AB Download Manager on Android.</li>
+    <li><b>Scripts, servers and other programs.</b> aria2, which many front ends are built on. Glutton also has a terminal mode and a headless server mode.</li>
+    <li><b>A classic IDM-style window with a download scheduler.</b> AB Download Manager or XDM, which both schedule downloads for later. Glutton doesn't have a timed scheduler.</li>
+    <li><b>You're on Windows and happy to pay for a long-polished app.</b> IDM.</li>
+  </ul>
+
+  <h2>Speed, measured</h2>
+  <p>Glutton's repository includes a benchmark anyone can rerun. A 400 MB file over a simulated 64 MB/s line, where each connection is capped at 4 MB/s and 15% of connections land on a slow route: curl and wget took 100 seconds, a classic fixed 8-way split anywhere from 13 to 171 seconds depending on which pieces hit the slow route, and Glutton 7.6 seconds (the best possible was 6.3).</p>
+  <p>Against Gopeed v2.0.0, built from its source and run on GitHub's machines (median of three runs):</p>
+  <div class="table-scroll">
+    <table>
+      <thead><tr><th>Situation</th><th class="us">Glutton</th><th>Gopeed, 16 connections</th><th>Gopeed, 128 connections</th></tr></thead>
+      <tbody>
+        <tr><th scope="row">15% of connections on a slow route</th><td class="us"><strong>7.5 s</strong></td><td>12.3 s</td><td>8.4 s</td></tr>
+        <tr><th scope="row">Clean server</th><td class="us">6.7 s</td><td>6.7 s</td><td><strong>6.4 s</strong></td></tr>
+        <tr><th scope="row">Connections cut at random</th><td class="us"><strong>6.7 s</strong></td><td>9.8 s</td><td>7.3 s</td></tr>
+        <tr><th scope="row">Server allows 8 connections, refuses more</th><td class="us"><strong>14.4 s</strong></td><td>16.9 s</td><td>71.7 s</td></tr>
+      </tbody>
+    </table>
+  </div>
+  <p class="note">On a clean server, Gopeed at 128 connections wins by 0.3 s, because it starts at 128 while Glutton spends a few round trips finding out what the server wants. <a href="https://github.com/Manuel4000/Glutton#benchmarks">The full benchmark, setup and scripts</a>.</p>
+  <p>More connections only help when the limit is per connection. If your line or the server caps the total, no download manager can beat that; Glutton's speed diagnosis tells you which it is. <a href="../how-download-acceleration-works/">How download acceleration works, and when it can't</a>.</p>
+
+  <h2>Questions</h2>
+  <div class="faq">
+    <details><summary>What is the best free download manager in 2026?</summary><p>It depends on the job. For the fastest downloads on Windows, Mac and Linux with torrents and video in one free open-source app, Glutton. For one-click file hosts with premium accounts and captchas, JDownloader 2. For phones as well as desktops, Gopeed. For scripts and servers, aria2. Internet Download Manager isn't free and only runs on Windows.</p></details>
+    <details><summary>Which download managers are open source?</summary><p>Glutton (MIT), aria2 (GPL), Gopeed (GPLv3), Motrix (MIT), AB Download Manager (Apache-2.0) and Xtreme Download Manager (GPL). JDownloader 2 is GPLv3 but partly closed source. Free Download Manager has been proprietary freeware since version 5, and Internet Download Manager is paid proprietary software.</p></details>
+    <details><summary>Which download managers also download torrents?</summary><p>Glutton, Free Download Manager, aria2, Gopeed and Motrix handle torrents and magnet links. IDM, JDownloader 2, AB Download Manager and XDM don't.</p></details>
+    <details><summary>Is there a download manager like IDM for Mac and Linux?</summary><p>Yes: Glutton, Free Download Manager, XDM, AB Download Manager, Gopeed and Motrix all run on macOS and Linux and speed up downloads by splitting files across several connections, as IDM does on Windows. <a href="../idm-alternative/">More on replacing IDM</a>.</p></details>
+  </div>
+
+  <div class="cta">
+    <a class="btn big" href="https://github.com/Manuel4000/Glutton/releases/latest">Download Glutton, free</a>
+    <span class="small">Windows, macOS and Linux. No account, no telemetry.</span>
+  </div>
+</article>
+</main>
+
+<footer>
+  <div class="wrap">
+    <p><a href="../">Glutton</a>: a free, open-source download manager for Windows, Mac and Linux. <a href="https://github.com/Manuel4000/Glutton">Source on GitHub</a>, MIT license.</p>
+    <p><a href="./">Download managers compared</a>, <a href="../idm-alternative/">a free IDM alternative</a>, <a href="../how-download-acceleration-works/">how download acceleration works</a>.</p>
+  </div>
+</footer>
+</body>
+</html>

@@ -1,0 +1,45 @@
+name: Tell search engines about the website
+
+# After a change to the website (docs/), wait until GitHub Pages serves it, then submit every page
+# in the sitemap through IndexNow, which Bing, Yandex, Naver, Seznam and Yep share between them
+# (ChatGPT search and Copilot draw on Bing). Google doesn't take IndexNow: it finds the site through
+# Search Console and the sitemap. The key file docs/bf0f605c43fac1dcbbfb813f5f07ecb0.txt proves the site is ours.
+on:
+  push:
+    branches: [main]
+    paths: ["docs/**"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  SITE: https://manuel4000.github.io/Glutton
+  KEY: bf0f605c43fac1dcbbfb813f5f07ecb0
+
+jobs:
+  submit:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - name: Wait for GitHub Pages to publish this commit
+        run: |
+          # The sitemap in this commit is what should be live; wait until it is (up to 10 minutes).
+          for i in $(seq 1 40); do
+            if curl -fsS "$SITE/sitemap.xml" -o live.xml && cmp -s live.xml docs/sitemap.xml && curl -fsS "$SITE/$KEY.txt" >/dev/null; then
+              echo "Live after $((i * 15)) s"; sleep 30; exit 0
+            fi
+            sleep 15
+          done
+          echo "::warning::The site didn't update within 10 minutes; submitting anyway"
+      - name: Submit the sitemap's pages
+        run: |
+          urls=$(grep -o '<loc>[^<]*</loc>' docs/sitemap.xml | sed -E 's#</?loc>##g' | python3 -c 'import json,sys; print(json.dumps([l.strip() for l in sys.stdin if l.strip()]))')
+          body=$(printf '{"host":"manuel4000.github.io","key":"%s","keyLocation":"%s/%s.txt","urlList":%s}' "$KEY" "$SITE" "$KEY" "$urls")
+          echo "$body"
+          code=$(curl -sS -o resp.txt -w '%{http_code}' -X POST https://api.indexnow.org/indexnow -H 'Content-Type: application/json; charset=utf-8' -d "$body")
+          echo "IndexNow answered $code"; cat resp.txt
+          case $code in
+            200|202) echo "Submitted. (202 means the key is still being checked; that's normal the first time.)" ;;
+            *) echo "::error::IndexNow refused the submission ($code)"; exit 1 ;;
+          esac

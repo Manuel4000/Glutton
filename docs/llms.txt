@@ -19,6 +19,12 @@ Key facts:
 - Proxies: HTTP, HTTPS and SOCKS5 (socks5h for remote DNS), in Settings or with --proxy.
 - Privacy: no telemetry, no account, no self-update checks (video components are checked only when their settings are opened); listens only on localhost with a per-request key.
 
+## Pages
+
+- [Download managers compared (2026)](https://manuel4000.github.io/Glutton/compare/): Glutton, IDM, Free Download Manager, JDownloader 2, aria2, Gopeed, Motrix, AB Download Manager and XDM side by side: systems, price, license, torrents, video, connection count, and which fits which job
+- [A free IDM alternative for Mac, Linux and Windows](https://manuel4000.github.io/Glutton/idm-alternative/): what carries over from Internet Download Manager to Glutton, what doesn't (no timed scheduler, no categories), and how to switch
+- [How download managers speed up downloads, and when they can't](https://manuel4000.github.io/Glutton/how-download-acceleration-works/): range requests, per-connection limits, why a fixed split is a lottery, how many connections to use, total caps
+
 ## Docs
 
 - [README](https://github.com/Manuel4000/Glutton/blob/main/README.md): features, benchmarks, how the algorithm works, usage, comparison with IDM, aria2 and Surge
