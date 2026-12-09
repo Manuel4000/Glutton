@@ -183,11 +183,17 @@ There's no "connections" setting to guess. Glutton runs something like TCP slow 
 throughput: every measurement window (10 × the round-trip time, between 1.2 and 6 s) it compares
 speed with the last window. It doubles while the gain beats the appetite's threshold, then probes
 upward by an eighth at a time, rolls back any addition that made things worse, holds for 20 s and
-tries again. On a `429` or `503` it settles just below the number of connections the server
-accepted, honours `Retry-After`, and stays there.
+tries again. If nothing arrives on any connection for a while (Wi-Fi dropping out), it doesn't
+blame whatever it changed last: it calls it a stall and measures again.
+
+On a `429` or `503` it settles at the number of connections the server accepted and honours
+`Retry-After`. But a refusal while fewer connections are streaming than the server has already
+let in at once can't be about connections: that's a limit on requests (how fast, or how many in a
+while), so it keeps its connections and lets the refused one ask again later.
 
 The best count for each server is saved, so the second download from a site starts where the
-first one ended up.
+first one ended up: the number that actually streamed, not the number it asked for. Settings ›
+Appetite lists what it remembers, with a Forget button for each site.
 
 ### Naming the speed limit
 
@@ -197,7 +203,7 @@ of limit the server has, and the Decisions tab says it:
 
 - **A cap per connection** (a token bucket, or a TCP window to a far-away server): the total
   grows in step with the connections while each one keeps its speed. *"Each connection tops out at
-  about 1.0 MB/s (16 connections gave 7.6 MB/s, 32 give 15.6 MB/s)."* More connections, more speed.
+  about 1.0 MB/s (16 connections got 7.6 MB/s, 32 got 15.6 MB/s)."* More connections, more speed.
 - **A cap on the total** (the server's per-download limit, or your line): the total stays put
   while each connection's share shrinks. *"The total is capped at about 6.0 MB/s — 16 connections
   and 64 both get it."* Glutton goes back to the smaller count: same speed, less load.
@@ -394,6 +400,9 @@ Paste a link and press Enter. That's it. The rest is for when you want more.
   Firefox: `about:debugging`, **Load Temporary Add-on**). Paste the key from Glutton's Settings into
   the extension's popup. Downloads then go to Glutton, and right-clicking any link offers
   **Download with Glutton**. If Glutton isn't running, your browser downloads normally.
+- **Something went wrong?** Right-click the download and choose **Copy report**: its speed second
+  by second, each connection, the diagnosed limit and every decision Glutton made, as text to
+  paste into an issue. Links in it are cut to their host, so no file name or signed key goes with it.
 
 ### Torrents
 
@@ -421,8 +430,10 @@ Video pages need three free components, and **Glutton installs them itself** the
 JavaScript yt-dlp needs for YouTube, and [ffmpeg](https://ffmpeg.org) joins video and sound. Each
 comes from its project's official releases (ffmpeg from yt-dlp's builds on Windows and
 [Martin Riedl's build server](https://ffmpeg.martin-riedl.de) on Mac and Linux) and is checked
-against its published SHA-256 before use. Settings › Video components can update them, or
-check that each one runs and give you a report. If a site changes something, Glutton updates its
+against its published SHA-256 before use. Settings › Video components shows each one's version
+and whether a newer release is out (it compares the checksum of what it installed with the one the
+project publishes for its newest release), updates them, or checks that each one runs and gives you
+a report. If a site changes something, Glutton updates its
 copy of yt-dlp and tries again. Offline network? Set `GLUTTON_COMPONENTS_MIRROR`.
 
 ### Terminal
