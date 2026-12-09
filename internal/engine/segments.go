@@ -289,7 +289,8 @@ func (c *Download) fetchSegments(segs []hlsSeg, init *hlsSeg, what string) error
 	wctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	var wg sync.WaitGroup
-	var active atomic.Int32   // pieces being requested
+	active := &c.segActive // pieces being requested (the view counts them as connections)
+	defer active.Store(0)
 	var serving atomic.Int32  // of those, how many the server is actually sending
 	fail := func(err error) { // caller holds mu
 		if firstErr == nil {
@@ -359,7 +360,8 @@ func (c *Download) fetchSegments(segs []hlsSeg, init *hlsSeg, what string) error
 			inFlight[i].cancels = append(inFlight[i].cancels, fcancel)
 			mu.Unlock()
 
-			active.Add(1)
+			for n, p := active.Add(1), c.segPeak.Load(); n > p && !c.segPeak.CompareAndSwap(p, n); p = c.segPeak.Load() {
+			} // workers start pieces side by side: a plain store could lose a higher peak
 			var counted int64
 			flowing := false
 			count := func(n int) {

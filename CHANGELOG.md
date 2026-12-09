@@ -12,6 +12,8 @@ All notable changes to Glutton. Versions follow [semantic versioning](https://se
   added connections, it used to blame the new connections ("more connections stopped helping,
   -44%") and settle lower for the rest of the download. It now notices the dead time, says it's a
   stall, and measures again before changing anything.
+- **Fixed:** a video that streams in pieces (HLS or DASH) showed 0 connections while it was
+  fetching several pieces at once, and a peak of 1 when it finished. Pieces in flight now count.
 - **Fixed:** installing or updating two video components at the same moment (Install all) could
   leave one of them showing "update" again straight afterwards: the two installs each rewrote
   the file of install notes, and the second could restore the first one's old note. The notes

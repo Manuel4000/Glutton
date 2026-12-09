@@ -1109,7 +1109,7 @@ func (d *Download) videoTick(now time.Time, dt float64) {
 		c.mu.Lock()
 		steals += c.steals
 		evictions += c.evictions
-		peak += c.peakConns
+		peak += max(c.peakConns, int(c.segPeak.Load()))
 		if c.size > 0 {
 			size += c.size
 		} else if k.est > 0 {

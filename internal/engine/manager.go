@@ -1240,6 +1240,8 @@ func (d *Download) View(detail bool) View {
 	if d.status != StatusDone && d.size < 0 {
 		v.Playable = v.Done
 	}
+	v.Conns += int(d.segActive.Load()) // a stream fetched in pieces: each piece in flight is a request on its own
+	v.PeakConns = max(v.PeakConns, int(d.segPeak.Load()))
 	for _, w := range d.workers {
 		if w.seg == nil {
 			continue

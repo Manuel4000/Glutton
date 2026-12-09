@@ -220,7 +220,9 @@ type Download struct {
 	tickRecv    int64
 	tickAt      time.Time
 	thr         throttleState // after a "too many" (see throttle.go)
-	serving     int           // connections receiving data right now
+	segActive   atomic.Int32  // HLS/DASH pieces in flight
+	segPeak     atomic.Int32
+	serving     int // connections receiving data right now
 	peakServing int
 	bestSpeed   float64
 	bestTarget  int

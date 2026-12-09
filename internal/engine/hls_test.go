@@ -138,6 +138,9 @@ func TestHLSVideoEndToEnd(t *testing.T) {
 	for _, e := range v.Events {
 		t.Log(e.K, e.M)
 	}
+	if v.PeakConns < 2 { // pieces in flight count as connections; this stream had several at once
+		t.Errorf("peak connections %d: the pieces fetched side by side weren't counted", v.PeakConns)
+	}
 	if v.Status != StatusDone {
 		t.Fatalf("status %s: %s", v.Status, v.Error)
 	}
