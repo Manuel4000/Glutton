@@ -12,6 +12,9 @@ All notable changes to Glutton. Versions follow [semantic versioning](https://se
   added connections, it used to blame the new connections ("more connections stopped helping,
   -44%") and settle lower for the rest of the download. It now notices the dead time, says it's a
   stall, and measures again before changing anything.
+- The sidebar no longer says "nothing eaten yet today" while downloads are flowing; until one
+  finishes, it says when the first will be ready. On a narrow window, the download list's filters
+  move to their own line instead of running off the edge.
 - **Fixed:** a video that streams in pieces (HLS or DASH) showed 0 connections while it was
   fetching several pieces at once, and a peak of 1 when it finished. Pieces in flight now count.
 - **Fixed:** installing or updating two video components at the same moment (Install all) could

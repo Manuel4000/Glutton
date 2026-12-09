@@ -145,7 +145,7 @@ kbd.k { font: 11.5px var(--sans); border: 1px solid var(--rule); border-bottom-w
 
 /* ----- Plate (download list) ----- */
 .plate { grid-area: plate; display: flex; flex-direction: column; min-height: 0; border-right: 1px solid var(--rule); }
-.plate-head { display: flex; align-items: baseline; gap: 12px; padding: 18px 20px 10px; }
+.plate-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 12px; padding: 18px 20px 10px; }
 .plate-head h2 { margin: 0; font: 400 var(--s5)/1 var(--display); }
 .plate-head .count { color: var(--text-2); font-size: var(--s2); white-space: nowrap; }
 .filters { margin-left: auto; display: flex; gap: 2px; }
@@ -1636,7 +1636,11 @@ function renderTotals(st) {
   if (st.active) bits.push(`${st.active} downloading`);
   if (st.seeding) bits.push(`${st.seeding} sharing, ↑ ${spd(st.up)}`);
   if (st.limit > 0) bits.push(`capped at ${spd(st.limit)}`);
-  bits.push(eaten.length ? `${bytes(sum)} eaten today` : "nothing eaten yet today");
+  if (eaten.length) bits.push(`${bytes(sum)} eaten today`);
+  else { // nothing finished yet: when will something be?
+    const etas = latest.filter((d) => isActive(d) && d.size > 0 && d.speed > 0).map((d) => (d.size - d.done) / d.speed);
+    bits.push(etas.length ? `first one ready in ${dur(Math.min(...etas))}` : st.active ? "nothing finished yet today" : "nothing eaten yet today");
+  }
   $("totalSub").textContent = bits.join(" · ");
   drawSpark(st.history || []);
   if (st.greed) setAppetiteUI(st.greed);
