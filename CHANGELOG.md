@@ -7,6 +7,11 @@ All notable changes to Glutton. Versions follow [semantic versioning](https://se
 - **See what Glutton has learned about each site.** Settings › Appetite lists every site it
   remembers, with the connection count it will start from and when it learned it, and a Forget
   button for each one (Forget all is still there).
+- **A network stall no longer talks the speed test out of more connections.** If nothing arrives
+  on any connection for a while (Wi-Fi dropping out, a hiccup on the route) just after Glutton
+  added connections, it used to blame the new connections ("more connections stopped helping,
+  -44%") and settle lower for the rest of the download. It now notices the dead time, says it's a
+  stall, and measures again before changing anything.
 - **Fixed:** installing or updating two video components at the same moment (Install all) could
   leave one of them showing "update" again straight afterwards: the two installs each rewrote
   the file of install notes, and the second could restore the first one's old note. The notes

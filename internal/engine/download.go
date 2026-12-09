@@ -215,6 +215,10 @@ type Download struct {
 	lastAdded   int
 	holdUntil   time.Time
 	throttledAt time.Time
+	stallSkips  int     // speed windows skipped in a row because everything stalled
+	winDead     float64 // seconds in this window with nothing arriving at all
+	tickRecv    int64
+	tickAt      time.Time
 	thr         throttleState // after a "too many" (see throttle.go)
 	serving     int           // connections receiving data right now
 	peakServing int
@@ -1037,6 +1041,14 @@ func (d *Download) adaptLocked(now time.Time, active int) {
 	// Evaluation window scales with latency: long enough for new TCP streams
 	// to leave slow start, short enough to ramp quickly on low-latency links.
 	window := math.Min(math.Max(10*d.ttfb, 1.2), 6)
+	// Dead time: ticks in which nothing at all arrived, on any connection.
+	// (Bytes are counted at least every 100 ms while they flow.)
+	if r := d.recv.Load(); active > 0 && r == d.tickRecv && !d.tickAt.IsZero() {
+		d.winDead += now.Sub(d.tickAt).Seconds()
+	} else {
+		d.tickRecv = r
+	}
+	d.tickAt = now
 	el := now.Sub(d.winStart).Seconds()
 	if d.shareCap > 0 { // lending bandwidth: the slowdown is deliberate, don't learn from it
 		d.winStart, d.winRecv, d.prevWin = now, d.recv.Load(), 0
@@ -1047,7 +1059,23 @@ func (d *Download) adaptLocked(now time.Time, active int) {
 	}
 	cur := float64(d.recv.Load()-d.winRecv) / el
 	prev := d.prevWin
-	d.winStart, d.winRecv, d.prevWin = now, d.recv.Load(), cur
+	dead := d.winDead
+	d.winStart, d.winRecv, d.prevWin, d.winDead = now, d.recv.Load(), cur, 0
+	if prev > 0 && (cur < prev*0.2 || dead > el/4) && d.stallSkips < 2 && active > 0 {
+		// Almost nothing arrived on any connection: a stall on the network
+		// (Wi-Fi, a hiccup on the route), not something the number of
+		// connections did. Judging this window would blame the last change
+		// ("more connections stopped helping, -100%"); compare the next one
+		// with the speed before the stall instead. At most twice in a row, so
+		// a server that really slows to a crawl is still judged.
+		d.stallSkips++
+		d.prevWin = prev
+		if d.stallSkips == 1 {
+			d.eventLocked("ramp", "Nothing arrived on any connection for %.1fs — a stall on the network, not the connection count, so measuring again before changing anything", max(dead, el*(1-cur/prev)))
+		}
+		return
+	}
+	d.stallSkips = 0
 	if cur > d.bestSpeed*1.02 {
 		d.bestSpeed, d.bestTarget = cur, d.target
 	}

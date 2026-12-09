@@ -175,3 +175,43 @@ func TestDiagnoseTotalCapWhileThrottled(t *testing.T) {
 		d.mu.Unlock()
 	}
 }
+
+// A stall on the network right as connections are added must not be blamed on
+// the connection count ("more connections stopped helping, -100%").
+func TestStallNotBlamedOnConnections(t *testing.T) {
+	data := randData(48 << 20)
+	start := time.Now()
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		lw := &stallWriter{w: w, start: start}
+		http.ServeContent(&limitedWriter{lw, NewLimiter(1 << 20), r, false, 0}, r, "f.bin", time.Unix(0, 0), bytes.NewReader(data))
+	}))
+	defer srv.Close()
+	d := runDownload(t, Options{URLs: []string{srv.URL + "/f.bin"}, Dir: t.TempDir()})
+	checkSame(t, d, data)
+	for _, e := range d.View(true).Events {
+		if e.K == "ramp" {
+			t.Log(e.M)
+		}
+	}
+	if said(d, "stopped helping (-9") || said(d, "stopped helping (-10") {
+		t.Error("blamed the stall on the connection count")
+	}
+	if !said(d, "a stall on the network") {
+		t.Error("didn't recognise the stall")
+	}
+}
+
+// stallWriter stops all writing between 1.6 s and 3.2 s after start, on every connection.
+type stallWriter struct {
+	w     http.ResponseWriter
+	start time.Time
+}
+
+func (s *stallWriter) Header() http.Header { return s.w.Header() }
+func (s *stallWriter) WriteHeader(c int)   { s.w.WriteHeader(c) }
+func (s *stallWriter) Write(p []byte) (int, error) {
+	if el := time.Since(s.start); el > 1600*time.Millisecond && el < 3200*time.Millisecond {
+		time.Sleep(3200*time.Millisecond - el)
+	}
+	return s.w.Write(p)
+}
