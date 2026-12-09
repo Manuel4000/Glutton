@@ -50,6 +50,10 @@ func (m *Manager) recordsPath() string { return filepath.Join(m.toolsDir(), "ins
 func (m *Manager) records() map[string]installRecord {
 	recordsMu.Lock()
 	defer recordsMu.Unlock()
+	return m.recordsLocked()
+}
+
+func (m *Manager) recordsLocked() map[string]installRecord {
 	out := map[string]installRecord{}
 	if b, err := os.ReadFile(m.recordsPath()); err == nil {
 		json.Unmarshal(b, &out)
@@ -57,13 +61,18 @@ func (m *Manager) records() map[string]installRecord {
 	return out
 }
 
+// recordInstall notes what was installed. Read and write happen under one
+// lock: two components finishing together must not undo each other's note.
 func (m *Manager) recordInstall(name string, r installRecord) {
-	recs := m.records()
 	recordsMu.Lock()
 	defer recordsMu.Unlock()
+	recs := m.recordsLocked()
 	recs[name] = r
 	if b, err := json.MarshalIndent(recs, "", "  "); err == nil {
-		os.WriteFile(m.recordsPath(), b, 0o644)
+		tmp := m.recordsPath() + ".new" // whole or not at all, even if Glutton stops mid-write
+		if os.WriteFile(tmp, b, 0o644) == nil {
+			os.Rename(tmp, m.recordsPath())
+		}
 	}
 	m.tools.mu.Lock()
 	m.tools.updatesAt = time.Time{} // re-check next time anyone asks

@@ -297,22 +297,59 @@ func (m *Manager) learn(host string, conns int) {
 		conns = int(math.Round(float64(prev.Conns)*0.4 + float64(conns)*0.6))
 	}
 	m.profiles[host] = HostProfile{Conns: max(1, conns), At: time.Now()}
+	m.saveProfilesLocked()
+	m.profMu.Unlock()
+}
+
+// saveProfilesLocked writes what's been learned to disk (a copy, so the
+// caller can let go of the lock while it's written).
+func (m *Manager) saveProfilesLocked() {
+	if m.ephemera {
+		return
+	}
 	cp := make(map[string]HostProfile, len(m.profiles))
 	for k, v := range m.profiles {
 		cp[k] = v
 	}
-	m.profMu.Unlock()
-	if !m.ephemera {
-		writeJSON(filepath.Join(m.dataDir, "hosts.json"), cp)
-	}
+	writeJSON(filepath.Join(m.dataDir, "hosts.json"), cp)
 }
 
 func (m *Manager) ForgetHosts() {
 	m.profMu.Lock()
+	defer m.profMu.Unlock()
 	m.profiles = map[string]HostProfile{}
-	m.profMu.Unlock()
-	if !m.ephemera {
-		writeJSON(filepath.Join(m.dataDir, "hosts.json"), map[string]HostProfile{})
+	m.saveProfilesLocked()
+}
+
+// LearnedSite is one server's remembered connection count, for Settings.
+type LearnedSite struct {
+	Host  string    `json:"host"`
+	Conns int       `json:"conns"`
+	At    time.Time `json:"at"`
+}
+
+// LearnedSites lists what's been learned and is still used (newest first);
+// notes older than 30 days are ignored, so they aren't listed.
+func (m *Manager) LearnedSites() []LearnedSite {
+	m.profMu.Lock()
+	defer m.profMu.Unlock()
+	out := []LearnedSite{}
+	for h, p := range m.profiles {
+		if p.Conns > 0 && time.Since(p.At) <= 30*24*time.Hour {
+			out = append(out, LearnedSite{h, p.Conns, p.At})
+		}
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].At.After(out[j].At) })
+	return out
+}
+
+// ForgetHost drops what was learned about one server.
+func (m *Manager) ForgetHost(host string) {
+	m.profMu.Lock()
+	defer m.profMu.Unlock()
+	if _, ok := m.profiles[host]; ok {
+		delete(m.profiles, host)
+		m.saveProfilesLocked()
 	}
 }
 

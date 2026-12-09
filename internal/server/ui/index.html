@@ -344,6 +344,19 @@ dialog::backdrop { background: rgba(10, 11, 10, .55); }
 .set-sec h4 { grid-column: 1 / -1; margin: 0 0 2px; font: 400 var(--s5)/1.1 var(--display); }
 .set-sec .note { grid-column: 1 / -1; margin: -2px 0 0; font-size: var(--s1); line-height: 1.5; color: var(--text-2); max-width: 66ch; }
 .set-sec .full { grid-column: 1 / -1; }
+.learned { display: grid; grid-template-columns: minmax(0, 1fr) auto auto auto; align-items: center; font-size: var(--s2); }
+.learned > * { padding: 7px 16px 7px 0; border-top: 1px solid var(--rule); align-self: stretch; display: flex; align-items: center; }
+.learned > .btn { padding-right: 10px; justify-content: center; margin: 0; border-radius: 0; }
+@media (max-width: 560px) {
+  .learned { grid-template-columns: minmax(0, 1fr) auto auto; }
+  .learned .host { grid-column: 1 / -1; padding-bottom: 0; }
+  .learned .n, .learned .when, .learned > .btn { border-top: 0; padding-top: 2px; }
+}
+.learned .host { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; display: block; }
+.learned .when { color: var(--text-2); font-size: var(--s1); }
+.learned .n { font-variant-numeric: tabular-nums; }
+.learned .btn { padding: 4px 10px; }
+.learned .note { grid-column: 1 / -1; border: 0; margin: 0; }
 .learn-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 12px; }
 .set-dirty { font-size: var(--s1); color: var(--text-2); }
 .set-dirty::before { content: ""; display: inline-block; width: 7px; height: 7px; margin-right: 7px; border-radius: 50%; background: var(--gold); vertical-align: 0; box-shadow: 0 0 0 1.5px var(--text); }
@@ -570,7 +583,8 @@ dialog::backdrop { background: rgba(10, 11, 10, .55); }
         <div class="field"><label for="sGreed">Mode</label><select id="sGreed"><option value="polite">Nibble — gentle</option><option value="fast">Feast — balanced</option><option value="greedy">Gorge — everything on offer</option></select></div>
         <div class="field"><label for="sMax">Max connections per file</label><input type="number" id="sMax" min="0" max="256" placeholder="From appetite"></div>
         <div class="field"><label for="sInit">Starting connections</label><input type="number" id="sInit" min="0" max="256" placeholder="From appetite"></div>
-        <div class="full learn-row"><label class="check"><input type="checkbox" id="sLearn"> Remember what works best for each site</label><button type="button" class="btn ghost" id="forget">Forget what it learned</button></div>
+        <div class="full learn-row"><label class="check"><input type="checkbox" id="sLearn"> Remember what works best for each site</label><button type="button" class="btn ghost" id="forget">Forget all</button></div>
+        <div class="full learned" id="learnedBox" aria-live="polite"></div>
         <p class="note">Leave connections empty to follow the appetite: Nibble 8, Feast 32, Gorge 128. Glutton adds connections while speed keeps rising and backs off when servers say no.</p>
       </section>
       <section class="set-sec" role="tabpanel" id="pane-networks" aria-labelledby="tab-networks" hidden>
@@ -1703,6 +1717,7 @@ function showPane(k, focus) {
   for (const t of railTabs()) { const on = t.dataset.pane === k; t.setAttribute("aria-selected", on); t.tabIndex = on ? 0 : -1; $("pane-" + t.dataset.pane).hidden = !on; if (on && focus) t.focus(); if (on) t.scrollIntoView({ block: "nearest", inline: "nearest" }); }
   $("setPanes").scrollTop = 0;
   if (k === "video") checkUpdates(false);
+  if (k === "appetite") loadLearned();
 }
 for (const t of railTabs()) t.addEventListener("click", () => showPane(t.dataset.pane, false));
 document.querySelector(".set-rail").addEventListener("keydown", (e) => {
@@ -1836,7 +1851,20 @@ $("setForm").addEventListener("submit", async (e) => {
   } catch (err) { toast(err.message); }
 });
 $("copyToken").addEventListener("click", async () => { try { await navigator.clipboard.writeText(TOKEN); toast("Key copied — paste it into the browser extension"); } catch (e) { $("sToken").select(); } });
-$("forget").addEventListener("click", async () => { await api("POST", "/api/all/forget-hosts"); toast("Forgot what it learned about sites"); });
+$("forget").addEventListener("click", async () => { await api("POST", "/api/all/forget-hosts"); toast("Forgot what it learned about sites"); renderLearned([]); });
+// What Glutton remembers per site: the connection count it starts from next time.
+function renderLearned(sites) {
+  const box = $("learnedBox"); box.replaceChildren();
+  if (!sites.length) { box.append(el("p", "note", "Nothing learned yet. Glutton remembers a site after a download from it of over 32 MB, and uses each note for 30 days.")); return; }
+  box.append(el("p", "note", "Each site starts from what worked last time, for 30 days."));
+  for (const x of sites) {
+    const b = el("button", "btn ghost", "Forget"); b.type = "button"; b.title = `Forget what Glutton learned about ${x.host}`;
+    b.onclick = async () => { try { renderLearned(await api("POST", "/api/learned/forget", { host: x.host })); toast(`Forgot ${x.host}`); } catch (e) { toast(e.message); } };
+    const h = el("span", "host", x.host); h.title = x.host;
+    box.append(h, el("span", "n", `${x.conns} connection${x.conns === 1 ? "" : "s"}`), el("span", "when", ago(x.at)), b);
+  }
+}
+async function loadLearned() { try { renderLearned(await api("GET", "/api/learned")); } catch (e) { $("learnedBox").replaceChildren(el("p", "note", e.message)); } }
 $("magnetHandler").addEventListener("click", () => { try { navigator.registerProtocolHandler("magnet", location.origin + "/?magnet=%s"); toast("Your browser will ask to confirm"); } catch (e) { toast("This browser won’t allow it here: " + e.message); } });
 setAppetiteUI("greedy");
 </script>

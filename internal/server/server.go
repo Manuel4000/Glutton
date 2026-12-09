@@ -176,6 +176,20 @@ func New(mgr *engine.Manager, dataDir, listen string) *Server {
 		tools, at := s.mgr.ToolUpdates(ctx, r.URL.Query().Get("force") == "1")
 		writeJSON(w, 200, map[string]any{"tools": tools, "checkedAt": at})
 	}))
+	mux.HandleFunc("GET /api/learned", s.auth(func(w http.ResponseWriter, r *http.Request) {
+		writeJSON(w, 200, s.mgr.LearnedSites())
+	}))
+	mux.HandleFunc("POST /api/learned/forget", s.auth(func(w http.ResponseWriter, r *http.Request) {
+		var req struct {
+			Host string `json:"host"`
+		}
+		if err := json.NewDecoder(io.LimitReader(r.Body, 4096)).Decode(&req); err != nil || req.Host == "" {
+			writeJSON(w, 400, map[string]string{"error": "which site?"})
+			return
+		}
+		s.mgr.ForgetHost(req.Host)
+		writeJSON(w, 200, s.mgr.LearnedSites())
+	}))
 	mux.HandleFunc("GET /api/thumb", s.auth(s.thumb))
 	mux.HandleFunc("GET /stream/{id}", s.auth(s.stream))
 	mux.HandleFunc("GET /play/{id}", s.auth(s.play))

@@ -2,6 +2,16 @@
 
 All notable changes to Glutton. Versions follow [semantic versioning](https://semver.org).
 
+## Unreleased
+
+- **See what Glutton has learned about each site.** Settings › Appetite lists every site it
+  remembers, with the connection count it will start from and when it learned it, and a Forget
+  button for each one (Forget all is still there).
+- **Fixed:** installing or updating two video components at the same moment (Install all) could
+  leave one of them showing "update" again straight afterwards: the two installs each rewrote
+  the file of install notes, and the second could restore the first one's old note. The notes
+  are now read and written in one step, and written whole or not at all.
+
 ## 2.9.0
 
 - **Settings, one section at a time.** A rail of sections on the left, each with a one-line

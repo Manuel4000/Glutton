@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"runtime"
 	"strings"
 	"sync"
@@ -117,5 +118,25 @@ func TestTagFromLocation(t *testing.T) {
 		if got := tagFromLocation(loc); got != want {
 			t.Errorf("%s: got %q, want %q", loc, got, want)
 		}
+	}
+}
+
+// Components installed at the same moment must each keep their note.
+func TestRecordInstallConcurrent(t *testing.T) {
+	m := NewManager(t.TempDir(), false)
+	if err := os.MkdirAll(m.toolsDir(), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	var wg sync.WaitGroup
+	for i := 0; i < 20; i++ {
+		wg.Add(1)
+		go func(i int) {
+			defer wg.Done()
+			m.recordInstall(fmt.Sprintf("tool%d", i), installRecord{SHA256: fmt.Sprint(i)})
+		}(i)
+	}
+	wg.Wait()
+	if got := len(m.records()); got != 20 {
+		t.Fatalf("%d of 20 notes kept", got)
 	}
 }
