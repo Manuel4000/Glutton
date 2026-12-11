@@ -175,6 +175,7 @@ type Download struct {
 	runDone chan struct{}
 	wg      sync.WaitGroup
 	fatalCh chan error
+	wake    chan struct{} // a connection finished: check now whether the file is complete
 	limiter *Limiter
 
 	done atomic.Int64
@@ -221,6 +222,7 @@ type Download struct {
 	tickAt      time.Time
 	thr         throttleState // after a "too many" (see throttle.go)
 	segActive   atomic.Int32  // HLS/DASH pieces in flight
+	bugged      atomic.Bool   // a connection hit a bug (see guard.go)
 	segPeak     atomic.Int32
 	serving     int // connections receiving data right now
 	peakServing int
@@ -314,6 +316,7 @@ func (d *Download) start() {
 	d.ctx, d.cancel = context.WithCancel(context.Background())
 	d.runDone = make(chan struct{})
 	d.fatalCh = make(chan error, 1)
+	d.wake = make(chan struct{}, 1)
 	d.errMsg = ""
 	d.failStreak = 0
 	if d.probed {
@@ -810,6 +813,12 @@ func (d *Download) loop() bool {
 			d.closeFile()
 			d.setError(err.Error())
 			return false
+		case <-d.wake:
+			if d.complete() && !d.needsRepair() {
+				d.cancel()
+				d.wg.Wait()
+				return true
+			}
 		case now := <-t.C:
 			d.mu.Lock()
 			dup := d.dedupPath
@@ -1562,10 +1571,17 @@ func (d *Download) pickMirrorLocked(now time.Time) *mirror {
 
 // ---------- workers ----------
 
+// testPanicWorker makes connections of the downloads it picks panic (tests only).
+var testPanicWorker atomic.Pointer[func(*Download) bool]
+
 func (d *Download) runWorker(w *worker, seg *segment) {
 	defer d.wg.Done()
+	defer d.guard("a connection")
 	failures := 0
 	for {
+		if f := testPanicWorker.Load(); f != nil && (*f)(d) {
+			panic("test: a bug in a connection")
+		}
 		if d.ctx.Err() != nil {
 			d.dropWorker(w, seg)
 			return
@@ -1705,7 +1721,12 @@ func (d *Download) dropWorker(w *worker, seg *segment) {
 	}
 	w.seg = nil
 	delete(d.workers, w.id)
+	wake := d.wake
 	d.mu.Unlock()
+	select { // the last connection to leave usually means the file is done: don't wait for the tick
+	case wake <- struct{}{}:
+	default:
+	}
 }
 
 func (d *Download) sendFatal(err error) {
@@ -1952,7 +1973,17 @@ func (d *Download) finalize() {
 	d.ph = nil
 	d.mu.Unlock()
 	t0 := time.Now()
-	pre := ph.result(size) // already computed while downloading, bar the last few bytes
+	var pre map[string]string
+	var handAt int64
+	var handHs map[string]hash.Hash
+	if sum != "" {
+		pre = ph.result(size) // already computed while downloading, bar the last few bytes
+	} else {
+		// Nothing to check: the hash is only for "you already have this
+		// file", so finish now and let the hash catch up afterwards. (On a
+		// fast line it can trail the download by seconds.)
+		handAt, handHs = ph.stop()
+	}
 	preTook := time.Since(t0)
 	if f != nil {
 		f.Close()
@@ -2024,7 +2055,11 @@ func (d *Download) finalize() {
 	if s := pre["sha256"]; s != "" {
 		sum = "sha256:" + s // saves re-reading the file for the duplicate index
 	}
-	go d.mgr.rememberHash(final, sum)
+	if h := handHs["sha256"]; h != nil && sum == "" {
+		go d.mgr.finishHash(final, handAt, h) // carries on where the hashing during the download stopped
+	} else {
+		go d.mgr.rememberHash(final, sum)
+	}
 	if d.mgr.Settings().AutoExtract && IsArchive(filepath.Base(final)) {
 		d.mgr.Extract(d.ID)
 	}

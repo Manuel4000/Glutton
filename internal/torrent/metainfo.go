@@ -7,10 +7,12 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math"
 	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
+	"unicode/utf8"
 )
 
 // File is one file inside a torrent, at Offset within the concatenated data.
@@ -82,21 +84,51 @@ func (m *Meta) Magnet() string {
 	return s
 }
 
+// cleanComponent makes one part of a path from a torrent safe to create on
+// any system: no separators or characters Windows refuses, valid UTF-8, no
+// "." or "..", no trailing dots or spaces (Windows drops them, so the name
+// would mean something else), not a Windows device name, at most 200 bytes.
 func cleanComponent(s string) string {
+	s = strings.ToValidUTF8(s, "_")
 	s = strings.Map(func(r rune) rune {
-		if r < 32 || strings.ContainsRune(`/\:*?"<>|`, r) {
+		if r < 32 || r == 127 || strings.ContainsRune(`/\:*?"<>|`, r) {
 			return '_'
 		}
 		return r
 	}, s)
-	s = strings.TrimSpace(s)
-	if s == "" || s == "." || s == ".." {
+	s = strings.TrimRight(strings.TrimSpace(s), ". ")
+	if len(s) > 200 {
+		cut := 200
+		for cut > 0 && !utf8.RuneStart(s[cut]) {
+			cut-- // don't split a character
+		}
+		s = strings.TrimRight(s[:cut], ". ")
+	}
+	if s == "" {
 		return "_"
 	}
-	if len(s) > 200 {
-		s = s[:200]
+	if WindowsReserved(s) {
+		s = "_" + s
 	}
 	return s
+}
+
+// WindowsReserved reports whether name is a device on Windows (CON, NUL,
+// COM1, LPT¹...), with or without an extension: such a "file" can't be created.
+func WindowsReserved(name string) bool {
+	base, _, _ := strings.Cut(name, ".")
+	base = strings.ToUpper(strings.TrimRight(base, " "))
+	switch base {
+	case "CON", "PRN", "AUX", "NUL", "CONIN$", "CONOUT$":
+		return true
+	}
+	if len(base) > 3 && (strings.HasPrefix(base, "COM") || strings.HasPrefix(base, "LPT")) {
+		switch base[3:] {
+		case "0", "1", "2", "3", "4", "5", "6", "7", "8", "9", "¹", "²", "³":
+			return true
+		}
+	}
+	return false
 }
 
 // ParseInfo validates an info dictionary.
@@ -141,6 +173,10 @@ func ParseInfo(raw []byte) (*Info, error) {
 			ln, _ := dint(fd, "length")
 			if ln < 0 {
 				return nil, errors.New("bad file length")
+			}
+			if ln > math.MaxInt64-off {
+				// Sizes chosen to wrap around would pass the piece-count check below.
+				return nil, errors.New("file sizes add up to more than any disk holds")
 			}
 			pathL := dlist(fd, "path.utf-8")
 			if pathL == nil {
@@ -267,7 +303,10 @@ func ParseMagnet(s string) (*Meta, error) {
 		}
 		return nil, errors.New("magnet link has no BitTorrent info hash")
 	}
-	m.DisplayName = q.Get("dn")
+	if dn := q.Get("dn"); dn != "" {
+		// Until the metadata arrives this names the download, and its file.
+		m.DisplayName = cleanComponent(dn)
+	}
 	m.Trackers = q["tr"]
 	m.WebSeeds = q["ws"]
 	m.Peers = q["x.pe"]

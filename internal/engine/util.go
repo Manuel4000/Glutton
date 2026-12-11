@@ -4,6 +4,8 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"fmt"
+	"github.com/Manuel4000/Glutton/internal/torrent"
+	"math"
 	"mime"
 	"net/http"
 	"net/url"
@@ -37,7 +39,7 @@ func parseContentRange(v string) (start, end, total int64, ok bool) {
 	total = -1
 	if tot != "*" {
 		t, err := strconv.ParseInt(tot, 10, 64)
-		if err != nil {
+		if err != nil || t < 0 {
 			return 0, 0, 0, false
 		}
 		total = t
@@ -54,6 +56,11 @@ func parseContentRange(v string) (start, end, total int64, ok bool) {
 	if err1 != nil || err2 != nil {
 		return 0, 0, 0, false
 	}
+	if s < 0 || e < s || (total >= 0 && e >= total) {
+		// A range that runs backwards or past the end: trusting it would mean
+		// reading nothing and asking again, forever.
+		return 0, 0, 0, false
+	}
 	return s, e, total, true
 }
 
@@ -62,12 +69,16 @@ func parseRetryAfter(h http.Header) time.Duration {
 	if v == "" {
 		return 0
 	}
+	const most = 24 * time.Hour // a server asking for longer is down, not busy
 	if secs, err := strconv.Atoi(strings.TrimSpace(v)); err == nil {
-		return time.Duration(secs) * time.Second
+		if secs <= 0 {
+			return 0
+		}
+		return min(time.Duration(min(secs, 86400))*time.Second, most)
 	}
 	if t, err := http.ParseTime(v); err == nil {
 		if d := time.Until(t); d > 0 {
-			return d
+			return min(d, most)
 		}
 	}
 	return 0
@@ -133,9 +144,6 @@ func extForType(ct string) string {
 	return ""
 }
 
-var reservedWin = map[string]bool{"CON": true, "PRN": true, "AUX": true, "NUL": true,
-	"COM1": true, "COM2": true, "COM3": true, "COM4": true, "LPT1": true, "LPT2": true, "LPT3": true}
-
 func sanitizeFilename(s string) string {
 	s = filepath.Base(strings.ReplaceAll(s, "\\", "/"))
 	var b strings.Builder
@@ -149,12 +157,13 @@ func sanitizeFilename(s string) string {
 			b.WriteRune(r)
 		}
 	}
-	out := strings.Trim(strings.TrimSpace(b.String()), ".")
+	// No leading or trailing dots or spaces: Windows drops trailing ones (so
+	// the name would mean another file), and leading dots hide files.
+	out := strings.Trim(strings.TrimSpace(b.String()), ". ")
 	if out == "" {
 		return "download"
 	}
-	stem := strings.ToUpper(strings.TrimSuffix(out, filepath.Ext(out)))
-	if reservedWin[stem] {
+	if torrent.WindowsReserved(out) { // CON, nul.txt, COM9.log, LPT¹: devices, not files, on Windows
 		out = "_" + out
 	}
 	if len(out) > 200 {
@@ -166,7 +175,7 @@ func sanitizeFilename(s string) string {
 		for cut > 0 && !utf8.RuneStart(out[cut]) {
 			cut-- // never split a character
 		}
-		out = out[:cut] + ext
+		out = strings.TrimRight(out[:cut], ". ") + ext
 	}
 	return out
 }
@@ -234,7 +243,7 @@ func ParseRate(s string) (int64, error) {
 		s = s[:len(s)-1]
 	}
 	f, err := strconv.ParseFloat(s, 64)
-	if err != nil {
+	if err != nil || f < 0 || math.IsNaN(f) || math.IsInf(f, 0) || f*mult >= 1<<62 {
 		return 0, fmt.Errorf("bad rate %q", s)
 	}
 	return int64(f * mult), nil

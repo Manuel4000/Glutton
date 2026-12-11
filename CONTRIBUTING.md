@@ -9,6 +9,8 @@ You need Go 1.24 or newer. There are no third-party packages.
 ```
 go build -o glutton ./cmd/glutton      # the program
 go test -race ./...                    # every test
+go test -run '^$' -fuzz FuzzPeerMessages -fuzztime 60s ./internal/torrent   # one fuzz test, for a minute
+go test -run '^$' -bench Loopback ./internal/engine                         # the speed ceiling, no network in the way
 packaging/package.sh 2.5.0             # every download, into dist/ (the Windows installer needs Inno Setup)
 ```
 

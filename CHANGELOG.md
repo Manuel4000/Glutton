@@ -4,6 +4,32 @@ All notable changes to Glutton. Versions follow [semantic versioning](https://se
 
 ## Unreleased
 
+- **Finishes as soon as the last byte lands.** Glutton used to wait for its running checksum to
+  catch up before calling a download done, even when there was no published checksum to check
+  it against: about half a second per 512 MB on this test machine, and seconds on PCs without
+  SHA instructions or on very fast lines. With nothing to verify it now finishes at once and
+  completes that hash afterwards, for "you already have this file". Connections that finish also
+  wake the controller, instead of it noticing on its next tick. On an unlimited local server:
+  565 MB/s before, 930 MB/s after; the wait after the last byte went from 535 ms to 73 ms.
+  Downloads with a checksum to verify still verify it before they're done.
+- **Hardened against what strangers can send.** Every parser that reads data from a server, a
+  peer, a tracker, the DHT or the local network now has a fuzz test (some 10 million mutated
+  inputs so far, none of them crashing). Along the way:
+  - File names from servers, archives, torrents and magnet links can no longer be Windows device
+    names in disguise (`CON.tar.gz`, `COM9.txt`, `LPT¹`) or end in a dot or space (which Windows
+    drops, so the name would mean another file); long names are cut between characters.
+  - A torrent whose file sizes were chosen to wrap around the 64-bit limit is refused; it used to
+    pass the size check while describing files of absurd sizes.
+  - A server's `Content-Range` that runs backwards or past the end is refused (it could make a
+    connection read nothing and ask again, forever); `Retry-After` is kept between 0 and a day;
+    a zero-length HLS byte range is refused; trackers can't make Glutton announce more often than
+    every 30 seconds, or overflow the interval.
+  - Speed limits like `-5M`, `NaN` or `Inf` are refused instead of becoming a negative limit.
+  - `img[001-120].jpg` patterns expand about 70 times faster, and never past 5,000 links.
+- **One bug can't take down every download.** A bug hit while handling one peer's message, a DHT
+  packet or a local announcement drops just that input, and one hit inside a download's
+  connection stops just that download, with an error asking for a report. (If the bug strikes
+  while a lock is held, it still crashes, as before: recovering then would leave things locked.)
 - **See what Glutton has learned about each site.** Settings › Appetite lists every site it
   remembers, with the connection count it will start from and when it learned it, and a Forget
   button for each one (Forget all is still there).

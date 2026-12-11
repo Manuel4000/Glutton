@@ -169,37 +169,47 @@ func (d *DHT) readLoop() {
 				continue
 			}
 		}
-		from = netip.AddrPortFrom(from.Addr().Unmap(), from.Port())
-		v, err := Decode(buf[:n])
-		if err != nil {
-			continue
+		d.handlePacketSafely(buf[:n], netip.AddrPortFrom(from.Addr().Unmap(), from.Port()))
+	}
+}
+
+// handlePacketSafely drops a packet that hits a bug, instead of crashing.
+func (d *DHT) handlePacketSafely(b []byte, from netip.AddrPort) {
+	defer survive("a DHT packet", nil, &d.mu)
+	d.handlePacket(b, from)
+}
+
+// handlePacket handles one UDP packet from anyone on the internet.
+func (d *DHT) handlePacket(b []byte, from netip.AddrPort) {
+	v, err := Decode(b)
+	if err != nil {
+		return
+	}
+	m, ok := v.(map[string]any)
+	if !ok {
+		return
+	}
+	t := dstr(m, "t")
+	switch dstr(m, "y") {
+	case "r", "e":
+		d.mu.Lock()
+		p, ok := d.pending[t]
+		if ok && p.addr == from {
+			delete(d.pending, t)
+		} else {
+			ok = false
 		}
-		m, ok := v.(map[string]any)
+		d.mu.Unlock()
 		if !ok {
-			continue
+			return
 		}
-		t := dstr(m, "t")
-		switch dstr(m, "y") {
-		case "r", "e":
-			d.mu.Lock()
-			p, ok := d.pending[t]
-			if ok && p.addr == from {
-				delete(d.pending, t)
-			} else {
-				ok = false
-			}
-			d.mu.Unlock()
-			if !ok {
-				continue
-			}
-			r := ddict(m, "r")
-			if r != nil {
-				d.addNode(dstr(r, "id"), from)
-			}
-			p.ch <- r
-		case "q":
-			d.handleQuery(m, t, from)
+		r := ddict(m, "r")
+		if r != nil {
+			d.addNode(dstr(r, "id"), from)
 		}
+		p.ch <- r
+	case "q":
+		d.handleQuery(m, t, from)
 	}
 }
 

@@ -7,6 +7,7 @@ import (
 	"os"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 )
 
@@ -27,6 +28,7 @@ type prehash struct {
 	seen   int
 	finish chan struct{}
 	done   chan struct{}
+	halt   atomic.Bool // stop where it is (see stop), rather than finish
 }
 
 // sumAlgo splits "sha256:abc…" (or a bare hex digest) into algorithm and digest.
@@ -125,7 +127,7 @@ func (d *Download) startPrehash() *prehash {
 			upTo := d.contiguousLocked()
 			d.mu.Unlock()
 			w := io.MultiWriter(ws...)
-			for at < upTo && len(ws) > 0 {
+			for at < upTo && len(ws) > 0 && !ph.halt.Load() {
 				n, err := f.ReadAt(buf[:min(int64(len(buf)), upTo-at)], at)
 				if n > 0 {
 					w.Write(buf[:n])
@@ -143,7 +145,7 @@ func (d *Download) startPrehash() *prehash {
 				ph.at = at
 			}
 			ph.mu.Unlock()
-			if finishing || at >= size {
+			if finishing || at >= size || ph.halt.Load() {
 				return
 			}
 			select {
@@ -168,6 +170,41 @@ func (ph *prehash) invalidate() {
 	ph.mu.Lock()
 	ph.gen++
 	ph.mu.Unlock()
+}
+
+// stop ends the follower where it is, for a download with nothing to check:
+// it hands over how far it got and the hashes so far (nil if they no longer
+// match the file), so the rest can be hashed after the download is done
+// instead of before.
+func (ph *prehash) stop() (int64, map[string]hash.Hash) {
+	if ph == nil {
+		return 0, nil
+	}
+	ph.halt.Store(true)
+	close(ph.finish)
+	<-ph.done
+	ph.mu.Lock()
+	defer ph.mu.Unlock()
+	if ph.seen != ph.gen {
+		return 0, nil
+	}
+	return ph.at, ph.hs
+}
+
+// finishHash hashes the rest of a finished file from at, carrying on from h,
+// then notes it for "you already have this file".
+func (m *Manager) finishHash(path string, at int64, h hash.Hash) {
+	f, err := os.Open(path)
+	if err != nil {
+		return
+	}
+	_, err = io.Copy(h, io.NewSectionReader(f, at, 1<<62))
+	f.Close()
+	if err != nil {
+		m.rememberHash(path, "") // start over from the file
+		return
+	}
+	m.rememberHash(path, "sha256:"+hex.EncodeToString(h.Sum(nil)))
 }
 
 // result waits for the follower to reach the end, then returns the digest

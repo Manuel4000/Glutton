@@ -17,6 +17,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -172,48 +173,65 @@ func htmlUnescape(s string) string {
 }
 
 // ExpandPattern expands curl-style globs: file[001-120].jpg, img[a-f].png, {a,b,c}.zip
+var patternRe = regexp.MustCompile(`\[(\d+)-(\d+)\]|\[([a-zA-Z])-([a-zA-Z])\]`)
+
+const maxExpand = 5000 // links one pattern can make
+
+// ExpandPattern turns "img[001-120].jpg" and "{a,b}" into the links they
+// stand for, at most 5000.
 func ExpandPattern(s string) []string {
+	var out []string
+	expandInto(s, &out)
+	return out
+}
+
+func expandInto(s string, out *[]string) {
+	if len(*out) >= maxExpand {
+		return
+	}
 	if i := strings.Index(s, "{"); i >= 0 {
 		if j := strings.Index(s[i:], "}"); j > 0 {
-			var out []string
 			for _, alt := range strings.Split(s[i+1:i+j], ",") {
-				for _, x := range ExpandPattern(s[:i] + alt + s[i+j+1:]) {
-					out = append(out, x)
-					if len(out) >= 5000 {
-						return out
-					}
+				if len(*out) >= maxExpand {
+					return
 				}
+				expandInto(s[:i]+alt+s[i+j+1:], out)
 			}
-			return out
+			return
 		}
 	}
-	re := regexp.MustCompile(`\[(\d+)-(\d+)\]|\[([a-zA-Z])-([a-zA-Z])\]`)
-	loc := re.FindStringSubmatchIndex(s)
+	loc := patternRe.FindStringSubmatchIndex(s)
 	if loc == nil {
-		return []string{s}
+		*out = append(*out, s)
+		return
 	}
-	m := re.FindStringSubmatch(s)
+	m := patternRe.FindStringSubmatch(s)
 	pre, post := s[:loc[0]], s[loc[1]:]
-	var out []string
 	if m[1] != "" {
-		var a, b int
-		fmt.Sscan(m[1], &a)
-		fmt.Sscan(m[2], &b)
+		a, err := strconv.Atoi(m[1])
+		if err != nil {
+			*out = append(*out, s) // a number too big to count from: leave the link as written
+			return
+		}
+		b, err := strconv.Atoi(m[2])
+		if err != nil || b-a > maxExpand {
+			b = a + maxExpand // there's a cap anyway
+		}
 		width := 0
 		if len(m[1]) > 1 && m[1][0] == '0' {
-			width = len(m[1])
+			width = min(len(m[1]), 20) // zero-padded, like 001
 		}
-		for n := a; n <= b && len(out) < 5000; n++ {
-			for _, x := range ExpandPattern(pre + fmt.Sprintf("%0*d", width, n) + post) {
-				out = append(out, x)
-			}
+		for n := a; n <= b && len(*out) < maxExpand; n++ {
+			expandInto(pre+fmt.Sprintf("%0*d", width, n)+post, out)
 		}
-	} else {
-		for c := m[3][0]; c <= m[4][0] && len(out) < 5000; c++ {
-			out = append(out, ExpandPattern(pre+string(c)+post)...)
+		return
+	}
+	for c := m[3][0]; c <= m[4][0] && len(*out) < maxExpand; c++ {
+		expandInto(pre+string(c)+post, out)
+		if c == 255 {
+			break
 		}
 	}
-	return out
 }
 
 // ---------- duplicate detection: "you already have this file" ----------

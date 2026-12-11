@@ -44,7 +44,10 @@ func (c *Client) startLSD() {
 			if err != nil {
 				return
 			}
-			c.handleLSD(buf[:n], from)
+			func() {
+				defer survive("a local network announcement", nil, &c.mu)
+				c.handleLSD(buf[:n], from)
+			}()
 		}
 	}()
 	go func() {

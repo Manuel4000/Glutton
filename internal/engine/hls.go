@@ -11,6 +11,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math"
 	"net/http"
 	"net/url"
 	"strconv"
@@ -84,9 +85,15 @@ func parseByteRange(v string, prevEnd int64) (off, length int64, err error) {
 	}
 	off = prevEnd
 	if hasOff {
-		off, err = strconv.ParseInt(strings.TrimSpace(o), 10, 64)
+		if off, err = strconv.ParseInt(strings.TrimSpace(o), 10, 64); err != nil {
+			return 0, 0, err
+		}
 	}
-	return off, length, err
+	if length <= 0 || off < 0 || off > math.MaxInt64-length {
+		// Nothing to fetch, or a range that can't be asked for ("bytes=0--1").
+		return 0, 0, fmt.Errorf("bad byte range %q", v)
+	}
+	return off, length, nil
 }
 
 // parseHLS reads a media playlist. If it's a master playlist instead, it

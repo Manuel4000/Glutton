@@ -93,10 +93,10 @@ func announceHTTP(ctx context.Context, hc *http.Client, u *url.URL, r announceRe
 	}
 	out := &announceResp{Interval: 30 * time.Minute}
 	if iv, ok := dint(d, "interval"); ok && iv > 0 {
-		out.Interval = time.Duration(iv) * time.Second
+		out.Interval = time.Duration(min(iv, 7*86400)) * time.Second // a huge number would overflow
 	}
 	if iv, ok := dint(d, "min interval"); ok && iv > 0 {
-		out.MinInt = time.Duration(iv) * time.Second
+		out.MinInt = time.Duration(min(iv, 7*86400)) * time.Second
 	}
 	if n, ok := dint(d, "complete"); ok {
 		out.Seeders = int(n)

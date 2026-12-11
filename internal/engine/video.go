@@ -996,6 +996,7 @@ func (d *Download) runVideo() {
 		c.mu.Lock()
 		c.ctx, c.cancel = context.WithCancel(d.ctx)
 		c.fatalCh = make(chan error, 1)
+		c.wake = make(chan struct{}, 1)
 		c.errMsg, c.failStreak = "", 0
 		c.status = StatusProbing
 		c.mu.Unlock()

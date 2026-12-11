@@ -763,6 +763,9 @@ func (s *Session) trackersLocked(now time.Time) {
 			} else if starving {
 				iv = min(iv, 5*time.Minute)
 			}
+			// Greedy, not abusive: never more often than every 30 s, whatever a
+			// tracker says (or garbles), and never less often than every 2 hours.
+			iv = min(max(iv, 30*time.Second), 2*time.Hour)
 			t.interval = iv
 			t.Next = time.Now().Add(iv)
 			if first || added > 10 {
@@ -1305,6 +1308,9 @@ func (p *peer) writeLoop() {
 
 func (p *peer) readLoop() {
 	defer p.close()
+	defer survive("a peer's message", func(r any) {
+		p.s.event("error", "Dropped peer %s: what it sent hit a bug in Glutton (%v). Please report it.", p.addr, r)
+	}, &p.s.mu)
 	var lb [4]byte
 	for {
 		p.conn.SetReadDeadline(time.Now().Add(3 * time.Minute))
@@ -1330,8 +1336,19 @@ func (p *peer) readLoop() {
 
 func blockKey(piece, block int) uint64 { return uint64(piece)<<32 | uint64(block) }
 
+// testPanicOn makes handle panic on a message of that id (tests only; -1 = never).
+var testPanicOn atomic.Int32
+
+func init() { testPanicOn.Store(-1) }
+
 func (s *Session) handle(p *peer, m []byte) error {
 	id, pl := m[0], m[1:]
+	if t := testPanicOn.Load(); int32(id) == t {
+		panic("test: a bug while handling a message")
+	} else if int32(id)+256 == t {
+		s.mu.Lock() // a bug mid-change, with the lock held
+		panic("test: a bug while holding the session lock")
+	}
 	switch id {
 	case 7:
 		return s.onPiece(p, pl)
