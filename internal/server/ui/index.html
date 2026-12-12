@@ -13,7 +13,7 @@
   --paper-lo: #82B096;    /* recessed */
   --ink: #111311;         /* engraving ink */
   --ink-2: #2C3833;       /* secondary text */
-  --ink-3: #46574F;       /* tertiary, large text only */
+  --ink-3: #394741;       /* tertiary (4.6:1 on the paper: fine for small text) */
   --rule: rgba(17, 19, 17, .22);
   --gold: #D6A632;
   --gold-hi: #EBC650;
@@ -24,8 +24,10 @@
   --maw-3: #24302A;
   --on-maw: #A9D0BD;
   --on-maw-2: #6E8F80;
-  --danger: #8F2A1C;
-  --ok: #1F5E3E;
+  --danger: #7C2418;
+  --ok: #194D33;
+  --rat-ink: #85122E;     /* the rat's colour as text on paper (the rat itself is too light to read) */
+  --gold-ink: #56410B;    /* gold as text on paper */
   --surface: var(--paper-hi);
   --page: var(--paper);
   --text: var(--ink);
@@ -44,7 +46,7 @@
   :root {
     --page: #0D110F; --surface: #141A17; --paper-lo: #101512;
     --text: #CBE3D6; --text-2: #93B3A4; --text-3: #6E8F80; --rule: rgba(169, 208, 189, .16);
-    --danger: #FF8A6B; --ok: #7FD1A4;
+    --danger: #FF8A6B; --ok: #7FD1A4; --rat-ink: var(--rat); --gold-ink: var(--gold);
     --hatch: repeating-linear-gradient(135deg, rgba(10,11,10,.6) 0 1px, transparent 1px 4px);
     color-scheme: dark;
   }
@@ -270,9 +272,9 @@ kbd.k { font: 11.5px var(--sans); border: 1px solid var(--rule); border-bottom-w
 .ledger { list-style: none; margin: 0; padding: 0; }
 .ledger li { display: grid; grid-template-columns: 62px minmax(0, 1fr); gap: 10px; padding: 7px 0; border-top: 1px solid var(--rule); font-size: var(--s2); line-height: 1.4; }
 .ledger li:first-child { border-top: 0; }
+.ledger li.none { display: block; color: var(--text-2); }
 .ledger .k { font: italic 400 var(--s2)/1.4 var(--display); color: var(--text-2); }
-.ledger .k.hot { color: var(--rat); } .ledger .k.gold { color: #9A7413; } .ledger .k.bad { color: var(--danger); } .ledger .k.ok { color: var(--ok); }
-@media (prefers-color-scheme: dark) { .ledger .k.gold { color: var(--gold); } }
+.ledger .k.hot { color: var(--rat-ink); } .ledger .k.gold { color: var(--gold-ink); } .ledger .k.bad { color: var(--danger); } .ledger .k.ok { color: var(--ok); }
 .ledger .t { display: block; font: 11px var(--sans); color: var(--text-3); }
 .ledger li.fresh { animation: fresh 1.4s ease-out; }
 @keyframes fresh { from { background: color-mix(in srgb, var(--gold) 22%, transparent); } to { background: transparent; } }
@@ -311,8 +313,7 @@ dl.kv dd { margin: 0; overflow-wrap: anywhere; }
 .welcome .lede { margin: 18px 0 30px; font-size: var(--s4); color: var(--text-2); max-width: 48ch; }
 .menu-card { border-top: 1.5px solid var(--text); }
 .course { display: grid; grid-template-columns: 44px minmax(0, 1fr) auto; gap: 16px; align-items: baseline; padding: 16px 0; border-bottom: 1px solid var(--rule); }
-.course .no { font: italic 400 var(--s5)/1 var(--display); color: var(--gold); }
-@media (prefers-color-scheme: light) { .course .no { color: #9A7413; } }
+.course .no { font: italic 400 var(--s5)/1 var(--display); color: var(--gold-ink); }
 .course b { display: block; font: 400 var(--s4)/1.2 var(--display); margin-bottom: 3px; }
 .course p { margin: 0; font-size: var(--s2); color: var(--text-2); }
 .course code { font: 12.5px ui-monospace, "SF Mono", Menlo, Consolas, monospace; color: var(--text-2); white-space: nowrap; }
@@ -483,7 +484,7 @@ dialog::backdrop { background: rgba(10, 11, 10, .55); }
     <div class="frame">
       <div class="art">
         <img src="/assets/mascot.jpg" alt="Glutton the mascot: an engraved man with his mouth stretched open, a pink rat on a gold fork inside">
-        <div class="mouth" id="mouth" aria-live="polite"></div>
+        <div class="mouth" id="mouth"></div>
       </div>
     </div>
     <div class="brand"><span class="wm">Glutton</span><em>eats the internet, one bite at a time</em></div>
@@ -1003,8 +1004,15 @@ function select(id, byUser = true, keep = false) {
 }
 
 /* ===== the mouth ===== */
+let mouthKey = "";
 function renderMouth(st) {
   const m = $("mouth"), act = latest.filter((d) => d.status === "downloading"), tb = $("tbStatus");
+  // Its numbers change every tick: not a live region (a screen reader would
+  // read it twice a second). Finished and failed downloads are announced by
+  // the toast instead.
+  const key = JSON.stringify([latest.length, act.map((d) => [d.id, d.size, d.done, d.speed, nameOf(d)]), latest.filter((d) => d.status === "queued" || d.status === "probing").length]);
+  if (key === mouthKey) return;
+  mouthKey = key;
   m.replaceChildren();
   if (!act.length) {
     const q = latest.filter((d) => d.status === "queued" || d.status === "probing").length;
@@ -1095,19 +1103,27 @@ function renderList() {
     }
     const b = r.el;
     if (list.children[i] !== b) list.insertBefore(b, list.children[i] || null);
-    b.className = "dish " + d.status;
-    b.setAttribute("aria-current", d.id === selected && picked.size <= 1);
-    b.setAttribute("aria-selected", picked.size > 1 && picked.has(d.id));
+    // Touch a row only when what it shows changed: rewriting hundreds of
+    // unchanged rows twice a second costs a full layout each time.
     const shown = d.kind === "video" && d.video && d.video.title ? d.video.title : d.filename;
+    const [cls, big, small] = etaBox(d), line = statusLine(d);
+    const frac = d.status === "completed" || d.status === "seeding" ? 1 : d.size > 0 ? d.done / d.size : 0, pct = `${(frac * 100).toFixed(2)}%`;
+    const cur = d.id === selected && picked.size <= 1, sel = picked.size > 1 && picked.has(d.id);
+    const sig = JSON.stringify([d.status, shown, d.filename, cls, big, small, line, pct, cur, sel]);
+    if (r.sig === sig) return;
+    r.sig = sig;
+    b.className = "dish " + d.status;
+    b.setAttribute("aria-current", cur);
+    b.setAttribute("aria-selected", sel);
     const nm = b.querySelector(".d-name"); if (nm.textContent !== shown) { nm.textContent = shown; b.title = d.filename; }
-    const [cls, big, small] = etaBox(d), eb = b.querySelector(".d-eta");
+    const eb = b.querySelector(".d-eta");
     eb.className = "d-eta " + cls; eb.replaceChildren(el("b", "", big), el("small", "", small));
-    const meta = b.querySelector(".d-meta"); meta.replaceChildren(); for (const [t, c] of statusLine(d)) meta.append(el("span", c || "", t));
-    const frac = d.status === "completed" || d.status === "seeding" ? 1 : d.size > 0 ? d.done / d.size : 0;
-    b.querySelector(".bar i").style.width = `${(frac * 100).toFixed(2)}%`;
-    const fork = b.querySelector(".fork"); fork.style.left = `${(frac * 100).toFixed(2)}%`; fork.style.display = d.status === "downloading" ? "" : "none";
+    const meta = b.querySelector(".d-meta"); meta.replaceChildren(); for (const [t, c] of line) meta.append(el("span", c || "", t));
+    b.querySelector(".bar i").style.width = pct;
+    const fork = b.querySelector(".fork"); fork.style.left = pct; fork.style.display = d.status === "downloading" ? "" : "none";
   });
-  for (const [id, r] of rows) if (!seen.has(id)) { r.el.remove(); if (!latest.find((d) => d.id === id)) rows.delete(id); }
+  const known = new Set(latest.map((d) => d.id));
+  for (const [id, r] of rows) if (!seen.has(id)) { if (r.el.isConnected) r.el.remove(); if (!known.has(id)) rows.delete(id); }
   if (!shown.length) {
     let e = list.querySelector(".empty-plate");
     if (!e) { e = el("div", "empty-plate"); list.append(e); }
@@ -1428,7 +1444,7 @@ function overview(P, d) {
   else cap.textContent = d.kind === "torrent" ? "appear once the details arrive" : d.kind === "zip" ? "zip extractions don’t have a map" : d.kind === "video" && d.status === "completed" ? "all eaten" : d.kind === "video" ? "appear once the site says where the streams are" : "";
   p.stage.hidden = d.kind === "zip";
   drawChunks(); animate();
-  ledger(p.ledger, (d.events || []).slice(-6));
+  ledger(p.ledger, (d.events || []).slice(-6), d);
   graph(p.svg, d.history || [], p.graphH, d);
   p.minis.replaceChildren();
   const mini = (v, l) => { const x = el("div", "mini"); x.append(el("b", "", v), el("span", "", l)); p.minis.append(x); };
@@ -1450,7 +1466,7 @@ const KIND = {
   done: ["done", "ok"], tracker: ["tracker", ""], dht: ["DHT", ""], pex: ["PEX", ""], meta: ["details", ""], peer: ["swarm", ""], hash: ["check", "ok"], endgame: ["endgame", "hot"],
   webseed: ["web seed", "gold"], check: ["disk", ""], seed: ["sharing", "ok"], spread: ["edges", "hot"], info: ["note", ""], zip: ["zip", "gold"], focus: ["stream", "hot"], lan: ["LAN", "ok"], files: ["files", ""],
 };
-function ledger(ul, events) {
+function ledger(ul, events, d) {
   const list = events.slice().reverse(), top = list.length ? list[0].t : 0, prev = ul.dataset.top ? +ul.dataset.top : 0;
   ul.dataset.top = top; ul.replaceChildren();
   for (const e of list) {
@@ -1459,11 +1475,11 @@ function ledger(ul, events) {
     const k = el("span", "k " + cls, label); k.append(el("span", "t", ago(e.t)));
     li.append(k, el("span", "", e.m)); ul.append(li);
   }
-  if (!list.length) ul.append(el("li", "", "Nothing yet — the first decision is moments away."));
+  if (!list.length) ul.append(el("li", "none", d && !isActive(d) ? "Nothing was noted for this one." : "Nothing yet — the first decision is moments away."));
 }
 function logPanel(P, d) {
   if (!room.parts) { const s = el("section", "sec"); const h = el("h3", "", "Every decision, newest first"); h.append(el("span", "", "what Glutton noticed and what it did about it")); s.append(h, el("ul", "ledger")); P.append(s); room.parts = { ul: s.querySelector("ul") }; }
-  ledger(room.parts.ul, d.events || []);
+  ledger(room.parts.ul, d.events || [], d);
 }
 
 function table(headers, data, right) {
@@ -1610,9 +1626,22 @@ function renderLegend(d) {
   if (d.kind === "torrent") { const b = el("button", "", room.rarity ? "Hide rarity" : "Show rarity"); b.title = "Shade waiting pieces by how many peers have them"; b.onclick = () => { room.rarity = !room.rarity; renderLegend(d); drawChunks(); }; lg.append(b); }
 }
 let animating = false;
+// Something on the map moves: a square just eaten fading, or a connection's
+// write head pulsing. Otherwise the map is redrawn only when it changes
+// (new data, hover), not 60 times a second.
+function moving() {
+  if (!room || !room.d) return false;
+  if (room.flashes.size) return true;
+  return room.d.status === "downloading" && !REDUCED && !!room.act && room.act.some((a) => a === 2 || a === 3 || a === 4);
+}
 function animate() {
   if (animating) return; animating = true;
-  const step = () => { if (!room || !room.parts || !room.parts.cv || document.hidden || tab !== "overview") { animating = false; return; } drawChunks(); requestAnimationFrame(step); };
+  const step = () => {
+    if (!room || !room.parts || !room.parts.cv || document.hidden || tab !== "overview") { animating = false; return; }
+    drawChunks();
+    if (!moving()) { animating = false; return; }
+    requestAnimationFrame(step);
+  };
   requestAnimationFrame(step);
 }
 
@@ -1651,13 +1680,25 @@ function renderTotals(st) {
 let retry = 500;
 function connect() {
   if (es) es.close();
-  es = new EventSource(`/api/events?token=${encodeURIComponent(TOKEN)}` + (selected ? `&focus=${selected}` : ""));
+  es = new EventSource(`/api/events?delta=1&token=${encodeURIComponent(TOKEN)}` + (selected ? `&focus=${selected}` : ""));
+  const byId = new Map(); // this connection's copy of every download; messages bring only the changed ones
   es.onmessage = (e) => {
     retry = 500; const s = JSON.parse(e.data);
     const prev = new Map(latest.map((d) => [d.id, d.status]));
-    latest = s.downloads || []; lastStats = s.stats || {}; detail = s.detail || null;
-    for (const d of latest) { const p = prev.get(d.id); if (p && p !== "completed" && p !== "seeding" && (d.status === "completed" || d.status === "seeding")) notifyDone(d); }
-    renderMouth(lastStats); renderTotals(lastStats); renderList(); renderFocus();
+    if (s.order) {
+      for (const d of s.changed) byId.set(d.id, d);
+      if (byId.size > s.order.length) { const keep = new Set(s.order); for (const id of byId.keys()) if (!keep.has(id)) byId.delete(id); }
+      latest = s.order.map((id) => byId.get(id)).filter(Boolean);
+    } else latest = s.downloads || [];
+    lastStats = s.stats || {}; detail = s.detail || null;
+    for (const d of latest) {
+      const p = prev.get(d.id);
+      if (p && p !== "completed" && p !== "seeding" && (d.status === "completed" || d.status === "seeding")) notifyDone(d);
+      else if (p && p !== "error" && d.status === "error") toast(`Failed: ${nameOf(d)}. ${firstSentence(d.error || "")}`.trim());
+    }
+    if (document.hidden) { // minimized or behind: keep the title's speed, draw the rest when it's seen
+      const [v, u] = speedParts(lastStats.speed || 0); document.title = lastStats.speed > 0 ? `${v} ${u} — Glutton` : "Glutton";
+    } else { renderMouth(lastStats); renderTotals(lastStats); renderList(); renderFocus(); }
     const tk = JSON.stringify((lastStats.tools || []).map((t) => [t.name, !!t.path, t.fetching, Math.round((t.progress || 0) * 50), t.error]));
     if (tk !== toolsKey) {
       let wasBusy = false; try { wasBusy = JSON.parse(toolsKey || "[]").some((x) => x[2]); } catch (e) {} toolsKey = tk; if (lastVideo) preview();
@@ -1667,6 +1708,7 @@ function connect() {
   es.onerror = () => { es.close(); $("totalSub").textContent = "Reconnecting to Glutton…"; setTimeout(connect, retry); retry = Math.min(retry * 2, 8000); };
 }
 connect();
+document.addEventListener("visibilitychange", () => { if (!document.hidden) { renderMouth(lastStats); renderTotals(lastStats); renderList(); renderFocus(); } });
 addEventListener("resize", () => { drawChunks(); drawSpark(lastStats.history || []); });
 document.querySelectorAll(".filters button").forEach((b) => b.addEventListener("click", () => { filter = b.dataset.f; document.querySelectorAll(".filters button").forEach((x) => x.setAttribute("aria-pressed", x === b)); renderList(); }));
 

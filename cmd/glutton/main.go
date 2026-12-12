@@ -17,6 +17,7 @@ import (
 	"os/exec"
 	"os/signal"
 	"path/filepath"
+	"regexp"
 	"runtime"
 	"strconv"
 	"strings"
@@ -399,9 +400,10 @@ func runGet(args []string) int {
 	doneCh := make(chan struct{})
 	mgr.SetOnDone(func(*engine.Download) {})
 	sig := make(chan os.Signal, 1)
-	signal.Notify(sig, os.Interrupt, syscall.SIGTERM)
+	signal.Notify(sig, os.Interrupt, syscall.SIGTERM, syscall.SIGHUP) // HUP: the terminal closed
 
 	t := time.NewTicker(200 * time.Millisecond)
+	saved := time.Now()
 	defer t.Stop()
 	start := time.Now()
 	go func() {
@@ -419,6 +421,7 @@ func runGet(args []string) int {
 		select {
 		case <-sig:
 			mgr.Pause(d.ID)
+			mgr.Settle(10 * time.Second) // the flush that makes the saved progress exact
 			mgr.ExportState(d, statePath)
 			fmt.Println("\nPaused. Run the same command again to resume.")
 			return 130
@@ -427,11 +430,18 @@ func runGet(args []string) int {
 			if tty {
 				fmt.Print("\r\x1b[2K")
 			}
-			os.Remove(statePath)
 			if v.Status == engine.StatusError {
 				fmt.Fprintln(os.Stderr, "✗", v.Error)
+				if startOver.MatchString(v.Error) {
+					os.Remove(statePath) // the file itself is wrong: a rerun starts over
+				} else {
+					mgr.Settle(10 * time.Second)
+					mgr.ExportState(d, statePath)
+					fmt.Fprintln(os.Stderr, "  Run the same command again to pick up where it stopped.")
+				}
 				return 1
 			}
+			os.Remove(statePath)
 			el := time.Since(start).Seconds()
 			if jsonOut {
 				out, _ := json.Marshal(map[string]any{"file": v.Path, "bytes": v.Size, "seconds": el,
@@ -458,9 +468,16 @@ func runGet(args []string) int {
 			if tty {
 				fmt.Print("\r\x1b[2K" + progressLine(d.View(d.View(false).Kind == "torrent")))
 			}
+			if !o.Static && time.Since(saved) > 2*time.Second {
+				saved = time.Now()
+				mgr.ExportState(d, statePath) // a killed process or a crash resumes from here
+			}
 		}
 	}
 }
+
+// startOver: errors after which resuming makes no sense (as the app's "Start over").
+var startOver = regexp.MustCompile(`changed on the server|checksum|no longer offered`)
 
 func isTTY() bool {
 	fi, err := os.Stdout.Stat()

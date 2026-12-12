@@ -4,11 +4,12 @@ import (
 	"encoding/hex"
 	"hash"
 	"io"
-	"os"
 	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
+
+	"github.com/Manuel4000/Glutton/internal/disk"
 )
 
 // Checksums while eating.
@@ -95,7 +96,7 @@ func (d *Download) startPrehash() *prehash {
 	ph := &prehash{hs: map[string]hash.Hash{}, finish: make(chan struct{}), done: make(chan struct{})}
 	go func() {
 		defer close(ph.done)
-		f, err := os.Open(path)
+		f, err := disk.OpenRead(path)
 		if err != nil {
 			return
 		}
@@ -194,7 +195,7 @@ func (ph *prehash) stop() (int64, map[string]hash.Hash) {
 // finishHash hashes the rest of a finished file from at, carrying on from h,
 // then notes it for "you already have this file".
 func (m *Manager) finishHash(path string, at int64, h hash.Hash) {
-	f, err := os.Open(path)
+	f, err := disk.OpenRead(path)
 	if err != nil {
 		return
 	}

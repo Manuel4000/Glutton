@@ -250,7 +250,9 @@ func (m *Manager) toolLocate(name string) (string, string) {
 		path, from = p, "system"
 	}
 	m.tools.mu.Lock()
-	m.tools.cache[name] = from + "|" + path
+	if m.tools.cache != nil { // nil: forgotten meanwhile (an install finished), so this may be stale
+		m.tools.cache[name] = from + "|" + path
+	}
 	m.tools.mu.Unlock()
 	return path, from
 }

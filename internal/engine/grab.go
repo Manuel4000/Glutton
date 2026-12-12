@@ -21,6 +21,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/Manuel4000/Glutton/internal/disk"
 )
 
 // ---------- Link hunter: every file on a page or directory listing ----------
@@ -255,7 +257,7 @@ func (m *Manager) rememberHash(path, sum string) {
 		return
 	}
 	if !strings.HasPrefix(sum, "sha256:") {
-		f, err := os.Open(path)
+		f, err := disk.OpenRead(path)
 		if err != nil {
 			return
 		}

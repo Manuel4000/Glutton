@@ -227,3 +227,67 @@ func TestDASHVideoEndToEnd(t *testing.T) {
 	}
 	t.Logf("%s from %d + %d fragments", v.Filename, len(info.Formats[0].Fragments), len(info.Formats[1].Fragments))
 }
+
+// A resume trusts only the pieces the map says reached the disk; any other
+// piece file (it may be zeros after a power cut) is fetched again. Pieces
+// from an older Glutton, with no map, are trusted and listed.
+func TestSegmentsTrustOnlyFlushedPieces(t *testing.T) {
+	ps := pieces(16, 32<<10)
+	var asked [16]atomic.Int32
+	s, segs := pieceServer(ps, func(w http.ResponseWriter, r *http.Request, i int) bool {
+		asked[i].Add(1)
+		return true
+	})
+	defer s.Close()
+
+	setup := func(withMap bool) *Download {
+		c := segDownload(t, NewManager("", false), t.TempDir())
+		kept := c.partPath() + ".segs"
+		os.MkdirAll(kept, 0o755)
+		os.WriteFile(filepath.Join(kept, "playlist.id"), []byte(segFingerprint(segs, nil)), 0o644)
+		for i := 0; i < 8; i++ { // pieces 0-7 on disk; 4-7 hold zeros, as after a power cut
+			b := ps[i]
+			if i >= 4 {
+				b = make([]byte, len(ps[i]))
+			}
+			os.WriteFile(filepath.Join(kept, fmt.Sprintf("%06d.seg", i)), b, 0o644)
+		}
+		if withMap {
+			os.WriteFile(filepath.Join(kept, segMapName), []byte{0x0F, 0x00}, 0o644) // only 0-3 were flushed
+		}
+		for i := range asked {
+			asked[i].Store(0)
+		}
+		return c
+	}
+
+	c := setup(true)
+	if err := c.fetchSegments(segs, nil, "test stream"); err != nil {
+		t.Fatal(err)
+	}
+	got, _ := os.ReadFile(c.partPath())
+	if !bytes.Equal(got, bytes.Join(ps, nil)) {
+		t.Fatal("pieces that never reached the disk were trusted")
+	}
+	for i := range asked {
+		if n := asked[i].Load(); (i < 4) != (n == 0) {
+			t.Fatalf("piece %d fetched %d times", i, n)
+		}
+	}
+
+	// No map: an older Glutton's pieces, all trusted (zeros and all), and
+	// listed once flushed.
+	c = setup(false)
+	kept := c.partPath() + ".segs"
+	sd, legacy := loadSegDurable(kept, 16, func(i int) string { return filepath.Join(kept, fmt.Sprintf("%06d.seg", i)) })
+	if !legacy {
+		t.Fatal("no map, but not treated as an older Glutton's pieces")
+	}
+	for i := 0; i < 8; i++ {
+		sd.named(i)
+	}
+	sd.round()
+	if b, _ := os.ReadFile(filepath.Join(kept, segMapName)); !bytes.Equal(b, []byte{0xFF, 0x00}) {
+		t.Fatalf("map after flushing pieces 0-7: %x", b)
+	}
+}

@@ -4,7 +4,6 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
-	"encoding/json"
 	"io"
 	"net/http"
 	"net/url"
@@ -55,9 +54,7 @@ func (m *Manager) records() map[string]installRecord {
 
 func (m *Manager) recordsLocked() map[string]installRecord {
 	out := map[string]installRecord{}
-	if b, err := os.ReadFile(m.recordsPath()); err == nil {
-		json.Unmarshal(b, &out)
-	}
+	readJSON(m.recordsPath(), &out)
 	return out
 }
 
@@ -68,12 +65,7 @@ func (m *Manager) recordInstall(name string, r installRecord) {
 	defer recordsMu.Unlock()
 	recs := m.recordsLocked()
 	recs[name] = r
-	if b, err := json.MarshalIndent(recs, "", "  "); err == nil {
-		tmp := m.recordsPath() + ".new" // whole or not at all, even if Glutton stops mid-write
-		if os.WriteFile(tmp, b, 0o644) == nil {
-			os.Rename(tmp, m.recordsPath())
-		}
-	}
+	writeJSON(m.recordsPath(), recs) // whole or not at all, even if Glutton stops mid-write
 	m.tools.mu.Lock()
 	m.tools.updatesAt = time.Time{} // re-check next time anyone asks
 	m.tools.mu.Unlock()

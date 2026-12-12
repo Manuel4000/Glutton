@@ -1,0 +1,58 @@
+name: Windows speed
+
+# Glutton on Windows: the loopback benchmark against an earlier commit,
+# taking turns so both see the same runner, then the tests.
+on:
+  push:
+    branches: [bench-windows]
+  workflow_dispatch:
+    inputs:
+      base:
+        description: Commit to compare against
+        required: true
+      gigabit:
+        description: Also a 1 GB download at about a gigabit (slow)
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  speed:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
+          cache: false
+      - name: Benchmark, taking turns
+        shell: bash
+        env:
+          BASE: ${{ inputs.base || 'origin/main' }}
+          GIGABIT: ${{ inputs.gigabit }}
+        run: |
+          git worktree add ../base "$BASE"
+          cp internal/engine/bench_test.go ../base/internal/engine/ # the same benchmarks on both
+          (cd ../base && go test -c -o ../base.test.exe ./internal/engine/)
+          go test -c -o ../head.test.exe ./internal/engine/
+          for i in 1 2 3; do
+            for w in base head; do
+              echo "== $w"
+              ../$w.test.exe -test.run '^$' -test.bench 'Loopback|Pause' -test.benchtime 3x | grep Benchmark
+            done
+          done
+          if [ -n "$GIGABIT" ]; then
+            for i in 1 2; do
+              for w in base head; do
+                echo "== $w, about a gigabit"
+                ../$w.test.exe -test.run '^$' -test.bench Gigabit -test.benchtime 1x | grep Benchmark
+              done
+            done
+          fi
+      - name: Tests (this commit)
+        continue-on-error: true
+        run: go test -count=1 -timeout 25m ./...

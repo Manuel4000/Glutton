@@ -5,6 +5,8 @@ import (
 	"crypto/sha1"
 	"encoding/base64"
 	"fmt"
+	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/Manuel4000/Glutton/internal/torrent"
@@ -112,12 +114,38 @@ func (d *Download) runTorrent() {
 	defer t.Stop()
 	last := time.Now()
 	lastSave := time.Now()
+
+	// The pieces saved as finished must be on disk (see durable.go): note
+	// them, flush, then save the note; a newer note always wins.
+	var (
+		flushing      atomic.Bool
+		noteMu        sync.Mutex
+		noted, stored uint64
+	)
+	keep := func(n uint64, bits []byte) {
+		noteMu.Lock()
+		defer noteMu.Unlock()
+		if n <= stored {
+			return
+		}
+		stored = n
+		d.mu.Lock()
+		d.bt.have = bits
+		d.mu.Unlock()
+		d.mgr.markDirty()
+	}
+	note := func() uint64 {
+		noteMu.Lock()
+		defer noteMu.Unlock()
+		noted++
+		return noted
+	}
 	for {
 		select {
 		case err := <-errCh:
 			d.syncTorrent(sess, time.Now(), &last)
+			keep(note(), sess.HaveBits()) // the session flushed its files as it ended
 			d.mu.Lock()
-			d.bt.have = sess.HaveBits()
 			d.bt.sess = nil
 			if err == nil {
 				d.status = StatusDone
@@ -137,13 +165,15 @@ func (d *Download) runTorrent() {
 			return
 		case now := <-t.C:
 			d.syncTorrent(sess, now, &last)
-			if now.Sub(lastSave) > 3*time.Second {
+			if now.Sub(lastSave) > 3*time.Second && flushing.CompareAndSwap(false, true) {
 				lastSave = now
-				bits := sess.HaveBits()
-				d.mu.Lock()
-				d.bt.have = bits
-				d.mu.Unlock()
-				d.mgr.markDirty()
+				n, bits := note(), sess.HaveBits()
+				go func() {
+					defer flushing.Store(false)
+					if sess.Flush() == nil {
+						keep(n, bits)
+					}
+				}()
 			}
 		}
 	}

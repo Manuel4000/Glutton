@@ -398,6 +398,18 @@ func (s *Session) Info() *Info {
 }
 
 // HaveBits returns the resume bitfield.
+// Flush waits until every piece written so far is on disk. Take HaveBits
+// first, then Flush, and the bits are safe to save.
+func (s *Session) Flush() error {
+	s.mu.Lock()
+	st := s.st
+	s.mu.Unlock()
+	if st == nil {
+		return nil
+	}
+	return st.Flush()
+}
+
 func (s *Session) HaveBits() []byte {
 	s.mu.Lock()
 	defer s.mu.Unlock()

@@ -25,6 +25,8 @@ import (
 	"sync"
 	"sync/atomic"
 	"time"
+
+	"github.com/Manuel4000/Glutton/internal/disk"
 )
 
 type Status string
@@ -170,6 +172,13 @@ type Download struct {
 	file     *os.File
 	eof      bool
 
+	// What a power cut can't take back (see durable.go).
+	dur     durable
+	durSet  bool
+	durGen  uint64
+	snapSeq uint64
+	syncing atomic.Bool
+
 	ctx     context.Context
 	cancel  context.CancelFunc
 	runDone chan struct{}
@@ -220,9 +229,10 @@ type Download struct {
 	winDead     float64 // seconds in this window with nothing arriving at all
 	tickRecv    int64
 	tickAt      time.Time
-	thr         throttleState // after a "too many" (see throttle.go)
-	segActive   atomic.Int32  // HLS/DASH pieces in flight
-	bugged      atomic.Bool   // a connection hit a bug (see guard.go)
+	thr         throttleState  // after a "too many" (see throttle.go)
+	segFlush    sync.WaitGroup // HLS/DASH: the last run's flush of its pieces (segdurable.go)
+	segActive   atomic.Int32   // HLS/DASH pieces in flight
+	bugged      atomic.Bool    // a connection hit a bug (see guard.go)
 	segPeak     atomic.Int32
 	serving     int // connections receiving data right now
 	peakServing int
@@ -395,6 +405,13 @@ func (d *Download) run() {
 	d.mu.Unlock()
 	if d.loop() {
 		d.finalize()
+	} else if ph != nil {
+		// Paused or failed: the next run hashes from the start anyway, so
+		// stop now rather than catch up. Not waiting for it: on Windows its
+		// last read can sit behind the pause's flush, which locks the file
+		// (measured: pausing took 2.4 s instead of a fraction of one), and its
+		// handle doesn't stop the file being deleted (disk.OpenRead).
+		ph.halt.Store(true)
 	}
 }
 
@@ -452,19 +469,28 @@ func (d *Download) prepare() error {
 	} else if len(d.segs) == 0 && d.done.Load() > 0 && d.done.Load() < d.size {
 		d.done.Store(0) // lost piece map: start over
 	}
-	f, err := os.OpenFile(d.partPath(), os.O_RDWR|os.O_CREATE, 0o644)
+	f, err := disk.OpenRW(d.partPath())
 	if err != nil {
 		return fmt.Errorf("cannot open file: %w", err)
 	}
-	d.file = f
+	disk.Sparse(f) // a part file from an older Glutton too (see disk.Allocate)
 	if d.size > 0 {
 		if fi, _ := f.Stat(); fi.Size() != d.size {
-			if err := f.Truncate(d.size); err != nil {
+			if free, ok := freeSpace(d.dir); ok && free < d.size-fi.Size() {
 				f.Close()
+				return fmt.Errorf("not enough space: this file needs %s and its folder's drive has %s free. Free up some space and try again",
+					HumanBytes(float64(d.size)), HumanBytes(float64(free)))
+			}
+			if err := disk.Allocate(f, d.size); err != nil {
+				f.Close()
+				if disk.IsFull(err) {
+					return errDiskFull
+				}
 				return fmt.Errorf("cannot allocate %s on disk: %w", HumanBytes(float64(d.size)), err)
 			}
 		}
 	}
+	d.file = f
 	d.g = d.mgr.greed()
 	maxC := d.opts.MaxConns
 	if maxC <= 0 {
@@ -510,6 +536,8 @@ func (d *Download) prepare() error {
 			// Dynamic segmentation: one piece; new connections split the slowest piece.
 			d.segs = []*segment{{start: 0, pos: 0, end: d.size}}
 		}
+		d.forgetProgressLocked()
+		d.settleLocked(d.snapshotLocked()) // nothing fetched yet: nothing to lose
 	}
 
 	// Concurrency plan.
@@ -842,9 +870,11 @@ func (d *Download) loop() bool {
 				d.wg.Wait()
 				return true
 			}
-			if now.Sub(lastSave) > 2*time.Second {
+			// Not more often: on Windows a flush holds up the writes to the
+			// file while it runs, so frequent ones make a fast download only
+			// as fast as the disk (measured: 0.5 s became 2.4 s for 512 MB).
+			if now.Sub(lastSave) > 2*time.Second && d.checkpoint() {
 				lastSave = now
-				d.mgr.markDirty()
 			}
 		}
 	}
@@ -896,21 +926,13 @@ func (d *Download) needsRepair() bool {
 	var n int64
 	for _, r := range bad {
 		d.segs = append(d.segs, &segment{start: r[0], pos: r[0], end: r[1]})
+		d.dur.segs = append(d.dur.segs, r)
 		n += r[1] - r[0]
 	}
 	sort.Slice(d.segs, func(i, j int) bool { return d.segs[i].start < d.segs[j].start })
 	d.done.Add(-n)
 	d.eventLocked("hash", "Self-repair: %d corrupted piece%s (%s) found — re-downloading just those, not the whole file", len(bad), plural(len(bad)), HumanBytes(float64(n)))
 	return true
-}
-
-func (d *Download) closeFile() {
-	d.mu.Lock()
-	if d.file != nil {
-		d.file.Close()
-		d.file = nil
-	}
-	d.mu.Unlock()
 }
 
 // control runs every tick: measures, evicts slow/stalled connections,
@@ -1096,7 +1118,9 @@ func (d *Download) adaptLocked(now time.Time, active int) {
 		// Don't add connections the server just refused — but still work out
 		// what limits the speed, counting only connections actually streaming
 		// (the others are waiting to be refused).
-		d.diagnoseLocked(now, d.serving, cur)
+		if dead < el/20 {
+			d.diagnoseLocked(now, d.serving, cur)
+		}
 		return
 	}
 	gain := 0.0
@@ -1165,7 +1189,12 @@ func (d *Download) adaptLocked(now time.Time, active int) {
 			}
 		}
 	}
-	d.diagnoseLocked(now, active, cur)
+	if dead < el/20 {
+		// Name the limit only from windows where data kept flowing: a short
+		// hiccup (Windows holds writes while it flushes the file to disk)
+		// dents a window by a tenth or two, enough to mislead the comparison.
+		d.diagnoseLocked(now, active, cur)
+	}
 }
 
 // evictSlowLocked restarts a connection running far below its peers: a fresh
@@ -1871,6 +1900,9 @@ func (d *Download) readBody(ctx context.Context, w *worker, s *segment, m *mirro
 		if k > 0 {
 			if _, werr := d.file.WriteAt(buf[off:off+k], p); werr != nil {
 				s.mu.Unlock()
+				if disk.IsFull(werr) {
+					return true, &fetchErr{msg: errDiskFull.Error(), fatal: true}
+				}
 				return true, &fetchErr{msg: "disk write failed: " + werr.Error(), fatal: true}
 			}
 			s.pos = p + k
