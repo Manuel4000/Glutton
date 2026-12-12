@@ -1,0 +1,19 @@
+name: Windows file behaviour
+
+# Measures how NTFS handles Glutton's write pattern (see test/bench/wincheck).
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  measure:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
+      - name: Measure
+        run: go run ./test/bench/wincheck
