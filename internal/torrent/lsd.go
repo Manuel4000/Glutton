@@ -27,6 +27,7 @@ func (c *Client) startLSD() {
 		c.mu.Unlock()
 		return
 	}
+	hearThisMachine(conn)
 	cookie := make([]byte, 4)
 	rand.Read(cookie)
 	c.lsdCookie = hex.EncodeToString(cookie)

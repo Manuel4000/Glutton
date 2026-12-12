@@ -38,3 +38,6 @@ jobs:
           cache: false  # no go.sum: Glutton has no dependencies to cache
       - run: go vet ./...
       - run: go build -o glutton-test ./cmd/glutton
+      - name: Tests (Windows)
+        if: runner.os == 'Windows'
+        run: go test -count=1 -timeout 20m ./...

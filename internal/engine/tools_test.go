@@ -13,7 +13,9 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -198,4 +200,27 @@ func TestExtractTarGz(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(dest, "a", "one.txt")); err != nil {
 		t.Fatal(err)
 	}
+}
+
+// Looking a helper up while an install finishes (which forgets the cache)
+// used to write into a cache that was just dropped: a crash.
+func TestToolLookupWhileForgetting(t *testing.T) {
+	m := NewManager(t.TempDir(), false)
+	var wg sync.WaitGroup
+	until := time.Now().Add(300 * time.Millisecond)
+	for g := 0; g < 4; g++ {
+		wg.Add(1)
+		go func(g int) {
+			defer wg.Done()
+			for time.Now().Before(until) {
+				if g == 0 {
+					m.forgetToolCache()
+					runtime.Gosched()
+				} else {
+					m.toolPath([]string{"ffmpeg", "yt-dlp", "deno"}[g-1])
+				}
+			}
+		}(g)
+	}
+	wg.Wait()
 }

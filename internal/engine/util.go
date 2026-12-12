@@ -145,7 +145,8 @@ func extForType(ct string) string {
 }
 
 func sanitizeFilename(s string) string {
-	s = filepath.Base(strings.ReplaceAll(s, "\\", "/"))
+	// path, not filepath: on Windows filepath reads "a:b.txt" as drive a:.
+	s = path.Base(strings.ReplaceAll(s, "\\", "/"))
 	var b strings.Builder
 	for _, r := range s {
 		switch {

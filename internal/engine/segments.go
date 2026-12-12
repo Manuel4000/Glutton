@@ -17,6 +17,8 @@ import (
 	"sync"
 	"sync/atomic"
 	"time"
+
+	"github.com/Manuel4000/Glutton/internal/disk"
 )
 
 // Segmented streams: HLS playlists and DASH fragment lists.
@@ -67,6 +69,10 @@ func (c *Download) runDASH(frags []hlsSeg) error {
 	}
 	return c.fetchSegments(frags, nil, "DASH stream")
 }
+
+// segTmp names pieces being written, unique even if two copies of one piece
+// finish within the same clock tick.
+var segTmp atomic.Uint64
 
 // fetchSegments downloads every piece into c.partPath(), in order.
 func (c *Download) fetchSegments(segs []hlsSeg, init *hlsSeg, what string) error {
@@ -141,17 +147,40 @@ func (c *Download) fetchSegments(segs []hlsSeg, init *hlsSeg, what string) error
 		}
 	}
 
-	// What's already on disk from an earlier run.
+	// What's already on disk from an earlier run: the pieces the map lists
+	// (see segdurable.go), once that run's last flush is done.
 	total := len(segs)
+	c.segFlush.Wait()
+	sd, legacy := loadSegDurable(dir, total, segPath)
 	have := make([]bool, total)
 	var doneSegs, doneBytes atomic.Int64
 	for i := range segs {
-		if fi, err := os.Stat(segPath(i)); err == nil {
-			have[i] = true
-			doneSegs.Add(1)
-			doneBytes.Add(fi.Size())
+		fi, err := os.Stat(segPath(i))
+		if err != nil || fi.Size() == 0 { // empty: cut off by a crash
+			continue
+		}
+		if !legacy && !sd.has(i) {
+			os.Remove(segPath(i)) // it may never have reached the disk: fetch it again
+			continue
+		}
+		have[i] = true
+		doneSegs.Add(1)
+		doneBytes.Add(fi.Size())
+		if legacy {
+			sd.named(i) // from an older Glutton: flush it and list it
 		}
 	}
+	flushStop, flushDone := make(chan struct{}), make(chan struct{})
+	c.segFlush.Add(1)
+	c.mgr.flushing.Add(1)
+	go func() {
+		defer close(flushDone)
+		defer c.mgr.flushing.Done()
+		defer c.segFlush.Done()
+		sd.run(flushStop)
+	}()
+	stopFlushing := sync.OnceFunc(func() { close(flushStop) })
+	defer stopFlushing() // paused or failed: one last round, in the background
 	c.done.Store(doneBytes.Load())
 	estimate := func() {
 		if n := doneSegs.Load(); n > 0 {
@@ -227,20 +256,34 @@ func (c *Download) fetchSegments(segs []hlsSeg, init *hlsSeg, what string) error
 		return -1, false
 	}
 	// finish keeps the first copy of a piece; won says whether this was it.
+	// The piece is flushed to disk in the background (segdurable.go).
 	finish := func(i int, b []byte, took float64) (bool, error) {
+		mu.Lock()
+		taken := have[i]
+		mu.Unlock()
+		if taken {
+			return false, nil
+		}
+		tmp := segPath(i) + ".tmp" + strconv.FormatUint(segTmp.Add(1), 36)
+		if err := os.WriteFile(tmp, b, 0o644); err != nil {
+			os.Remove(tmp)
+			if disk.IsFull(err) {
+				return false, errDiskFull
+			}
+			return false, err
+		}
 		mu.Lock()
 		defer mu.Unlock()
 		if have[i] {
+			os.Remove(tmp) // the other copy won while this one was being written
 			return false, nil
 		}
-		tmp := segPath(i) + ".tmp" + strconv.FormatInt(time.Now().UnixNano(), 36)
-		if err := os.WriteFile(tmp, b, 0o644); err != nil {
-			return false, err
-		}
 		if err := os.Rename(tmp, segPath(i)); err != nil {
+			os.Remove(tmp)
 			return false, err
 		}
 		have[i] = true
+		sd.named(i)
 		if f := inFlight[i]; f != nil {
 			for _, cancel := range f.cancels { // the other copy is wasted now: stop it
 				cancel()
@@ -522,7 +565,13 @@ func (c *Download) fetchSegments(segs []hlsSeg, init *hlsSeg, what string) error
 		c.event("race", "Raced %d straggling piece%s on a second connection", n, plural(int(n)))
 	}
 
-	// Stitch: header (if any), then every piece in order.
+	// Stitch: header (if any), then every piece in order. The pieces are
+	// about to be joined and deleted: no need to flush the last ones.
+	sd.mu.Lock()
+	sd.pending = nil
+	sd.mu.Unlock()
+	stopFlushing()
+	<-flushDone
 	out, err := os.Create(part)
 	if err != nil {
 		return err

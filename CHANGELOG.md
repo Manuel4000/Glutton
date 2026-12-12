@@ -4,6 +4,71 @@ All notable changes to Glutton. Versions follow [semantic versioning](https://se
 
 ## Unreleased
 
+- **Much faster on Windows.** Glutton sized each new file up front, and NTFS then writes zeros
+  over everything before the first byte a connection writes far into the file, while that
+  connection waits. The second connection starts half way through, so every download began
+  with a stall, and much of the file was written twice: zeros first, then the data. On a GitHub
+  Windows machine the first byte written 4 GB into a new file took 25 seconds. Files are now
+  sparse on Windows, as torrent clients make theirs: that write takes half a millisecond, and a
+  512 MB download from a local server went from 3.5–4.3 seconds to 0.3–0.5 seconds.
+  Torrents, which write pieces all over their files, benefit the same way, and files from
+  torrents you only partly picked no longer fill with zeros.
+- **A power cut can't damage a download any more.** Writes sit in the computer's memory for a
+  few seconds before reaching the disk, and a crash or power cut loses them. Glutton saved its
+  progress without waiting for them, so after a crash it could resume past a stretch the disk
+  never got, and the finished file would quietly hold zeros there. Now progress is only saved
+  once the system confirms those bytes are on disk: every couple of seconds while downloading
+  (a 1 GB download at gigabit speed on Windows ran no slower), and exactly once you pause, in
+  the background so pausing stays instant. The same goes for torrent pieces, and for the pieces
+  of a video stream: a resume fetches again any piece that wasn't confirmed.
+  - The download list and settings are written whole, flushed, and only then swapped in, with
+    the previous copy kept beside them. A damaged one (from a disk fault or a slip while editing
+    it by hand) is set aside as `.damaged` and the previous copy is used, instead of Glutton
+    starting with an empty list and overwriting it. Damaged settings no longer reset to zeros
+    either: you get the defaults.
+- **Not enough space? Glutton says so before it starts,** with how much the file needs and how
+  much is free, instead of failing part way through. If the disk fills up anyway, the download
+  stops with "the disk is full", and Try again picks up where it stopped. On Linux the space is
+  now reserved when a download starts.
+- **Fixed: big torrents with many files stopped with "file already closed".** With more than 256
+  files Glutton closed every open file to make room, including ones other connections were
+  writing to at that moment. It now closes only files nobody is using, least recently used first.
+- **The window does far less while nothing happens.** With 500 finished downloads in the list
+  and nothing running, the app used about 12% of a CPU core redrawing everything twice a second,
+  and the download map redrew itself 60 times a second whenever a download's details were open.
+  Now Glutton sends only the downloads that changed, only redraws rows whose text changed, stops
+  the map when nothing on it moves, and draws nothing while the window is minimized: about 1%.
+- **Pausing is instant.** It used to wait for the download's background checksum to catch up
+  with what was already written, which on Windows took up to 3 seconds on a fast line; now it
+  takes a millisecond. Pause all no longer stops downloads one at a time (starting queued ones
+  in between): the queue is paused first, and running downloads stop together.
+- **The command line resumes after a crash too.** `glutton <url>` saves its progress every couple
+  of seconds, so running the same command again resumes after a killed process, a closed
+  terminal or an error like a full disk, not just after Ctrl+C.
+- **Easier to read and to hear.** Pink and gold labels in the decisions list, small grey text,
+  errors and "done" ticks were below the WCAG contrast minimum on the mint background (the pink
+  at 1.6:1); they're now at least 4.5:1. A screen reader no longer re-reads the speed panel twice
+  a second, and a download that fails is announced, as finished ones already were.
+- **Fixed (Windows):** removing a download and deleting its file straight after pausing it could
+  fail because Glutton was still reading the file in the background; so could moving or deleting
+  a file that had just finished. Background reads no longer get in the way, and a paused
+  download stops its background hashing at once (the next run starts it over anyway).
+- **Fixed: a crash** if Glutton looked for a video component (ffmpeg, yt-dlp, Deno) at the
+  moment another one finished installing: the lookup wrote into a list the install had just
+  cleared.
+- **Fixed (Windows): torrents could refuse to start** with "cannot open a BitTorrent port … access
+  permissions" on PCs with Hyper-V, WSL or Docker. Those reserve blocks of about a hundred ports,
+  often different ones after each restart; when Glutton's remembered port fell in one it tried
+  the next 20, all in the same block. It now tries a few neighbours, then random ports below
+  the range Windows reserves from, then any free port, and remembers the one that works.
+- **Fixed (Windows):** finding peers on your own network didn't hear other torrent programs on
+  the same PC. Go turns multicast loopback off, and on Windows that setting filters what a socket
+  receives rather than what it sends.
+- **Fixed:** a server file name like `a:b.txt` lost its `a:` on Windows (read as a drive), but
+  not elsewhere; names are now cleaned the same way everywhere. The decisions panel of a
+  download with no decisions noted squeezed its message into one word per line, and said "the
+  first decision is moments away" even when the download had long finished.
+
 - **Finishes as soon as the last byte lands.** Glutton used to wait for its running checksum to
   catch up before calling a download done, even when there was no published checksum to check
   it against: about half a second per 512 MB on this test machine, and seconds on PCs without

@@ -11,6 +11,7 @@ go build -o glutton ./cmd/glutton      # the program
 go test -race ./...                    # every test
 go test -run '^$' -fuzz FuzzPeerMessages -fuzztime 60s ./internal/torrent   # one fuzz test, for a minute
 go test -run '^$' -bench Loopback ./internal/engine                         # the speed ceiling, no network in the way
+go test -run '^$' -bench 'Pause|Gigabit' ./internal/engine                  # how fast pausing is; a long download at line speed
 packaging/package.sh 2.5.0             # every download, into dist/ (the Windows installer needs Inno Setup)
 ```
 
@@ -37,6 +38,11 @@ packaging/package.sh 2.5.0             # every download, into dist/ (the Windows
   from source and runs it on GitHub; the table appears on the run's summary page.
 - `test/bench/btlab tracker` runs a local tracker, and `btlab make -o x.torrent -tracker URL
   -webseed URL FILE` makes torrents for it.
+- Windows behaves differently with files (it writes zeros ahead of a far write unless a file is
+  sparse, and a flush locks the file while it runs), so check changes to how files are written
+  there. **Actions › Windows speed › Run workflow** runs the engine's benchmarks on a Windows
+  machine against an earlier commit, taking turns, then the tests; **Windows file behaviour**
+  (`test/bench/wincheck`) measures NTFS itself. Pushes to `main` run the tests on Windows too.
 
 ## Releasing
 

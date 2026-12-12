@@ -8,12 +8,14 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"math"
 	"net"
 	"net/http"
 	"net/url"
 	"os"
 	"path/filepath"
+	"reflect"
 	"sort"
 	"strings"
 	"sync"
@@ -96,6 +98,7 @@ type Manager struct {
 	hashMu   sync.Mutex
 	hashes   map[string]string
 	dirty    atomic.Bool
+	flushing sync.WaitGroup // paused downloads still flushing (durable.go)
 	history  []float64
 	histMu   sync.Mutex
 	onDone   func(*Download)
@@ -237,7 +240,7 @@ func (m *Manager) UpdateSettings(s Settings) {
 	m.spread.setPaths(s.Networks)
 	m.spread.setProxy(s.Proxy)
 	if !m.ephemera {
-		writeJSON(filepath.Join(m.dataDir, "settings.json"), s)
+		writeJSONKeep(filepath.Join(m.dataDir, "settings.json"), s)
 	}
 	m.schedule()
 }
@@ -689,6 +692,7 @@ func (m *Manager) Restart(id string) error {
 	}
 	d.segs, d.probed, d.mirrors, d.resolved = nil, false, nil, ""
 	d.done.Store(0)
+	d.forgetProgressLocked()
 	d.status, d.errMsg, d.verify = StatusQueued, "", ""
 	d.mu.Unlock()
 	m.markDirty()
@@ -772,14 +776,27 @@ func (m *Manager) Move(id string, dir int) {
 }
 
 func (m *Manager) PauseAll() {
+	// Queued ones first, so stopping a running one doesn't start them; then
+	// stop the running ones side by side (each flushes its file).
+	var running []*Download
 	for _, d := range m.list() {
 		d.mu.Lock()
-		st := d.status
-		d.mu.Unlock()
-		if st == StatusQueued || st == StatusRunning || st == StatusProbing {
-			m.Pause(d.ID)
+		switch d.status {
+		case StatusQueued:
+			d.status = StatusPaused
+		case StatusRunning, StatusProbing:
+			running = append(running, d)
 		}
+		d.mu.Unlock()
 	}
+	var wg sync.WaitGroup
+	for _, d := range running {
+		wg.Add(1)
+		go func() { defer wg.Done(); d.stop(StatusPaused) }()
+	}
+	wg.Wait()
+	m.markDirty()
+	m.schedule()
 }
 
 func (m *Manager) ResumeAll() {
@@ -850,6 +867,7 @@ func (m *Manager) Shutdown() {
 		}
 	}
 	wg.Wait()
+	m.Settle(15 * time.Second) // paused downloads' flushes: then their saved progress is exact
 	close(m.closed)
 	m.save()
 	m.btMu.Lock()
@@ -942,11 +960,7 @@ func (d *Download) record() record {
 	if r.Status == StatusRunning || r.Status == StatusProbing || r.Status == StatusVerifying || r.Status == StatusSeeding {
 		r.Status = StatusQueued
 	}
-	for _, s := range d.segs {
-		if p, e := s.bounds(); p < e {
-			r.Segs = append(r.Segs, [2]int64{p, e})
-		}
-	}
+	r.Segs, r.Done = d.savedLocked()
 	return r
 }
 
@@ -971,6 +985,9 @@ func (m *Manager) fromRecord(r record) *Download {
 		d.segs = append(d.segs, &segment{start: s[0], pos: s[0], end: s[1]})
 	}
 	sort.Slice(d.segs, func(i, j int) bool { return d.segs[i].start < d.segs[j].start })
+	if len(r.Segs) > 0 {
+		d.dur, d.durSet = durable{segs: r.Segs, done: r.Done}, true
+	}
 	return d
 }
 
@@ -1024,7 +1041,7 @@ func (m *Manager) save() {
 	for _, d := range m.list() {
 		recs = append(recs, d.record())
 	}
-	writeJSON(filepath.Join(m.dataDir, "downloads.json"), recs)
+	writeJSONKeep(filepath.Join(m.dataDir, "downloads.json"), recs)
 }
 
 func (m *Manager) load() {
@@ -1040,23 +1057,90 @@ func (m *Manager) load() {
 	go m.schedule()
 }
 
+// readJSON loads a saved file into v (on top of what v already holds, so
+// defaults stay for anything the file doesn't mention). A file that can't be
+// read (a disk fault, a slip while editing it by hand, or a newer Glutton's
+// format) is kept aside as .damaged rather than overwritten by the next save,
+// and the copy from the save before (.bak) is used if there is one. If the
+// file is missing but a whole .tmp is there, Glutton stopped between writing
+// the new version and putting it in place: that version is used.
 func readJSON(path string, v any) bool {
 	b, err := os.ReadFile(path)
+	if errors.Is(err, fs.ErrNotExist) {
+		if t, err := os.ReadFile(path + ".tmp"); err == nil && decodes(t, v) {
+			os.Rename(path+".tmp", path)
+			return json.Unmarshal(t, v) == nil
+		}
+		return false
+	}
 	if err != nil {
 		return false
 	}
-	return json.Unmarshal(b, v) == nil
+	if decodes(b, v) {
+		return json.Unmarshal(b, v) == nil
+	}
+	os.Rename(path, path+".damaged")
+	if bk, err := os.ReadFile(path + ".bak"); err == nil && decodes(bk, v) {
+		fmt.Fprintf(os.Stderr, "glutton: couldn't read %s; kept it as %s.damaged and used the copy from the save before\n", path, filepath.Base(path))
+		return json.Unmarshal(bk, v) == nil
+	}
+	fmt.Fprintf(os.Stderr, "glutton: couldn't read %s; kept it as %s.damaged and started without it\n", path, filepath.Base(path))
+	return false
 }
 
+// decodes says whether b reads cleanly as v's type, without touching v.
+func decodes(b []byte, v any) bool {
+	t := reflect.TypeOf(v)
+	if t == nil || t.Kind() != reflect.Pointer {
+		return false
+	}
+	return json.Unmarshal(b, reflect.New(t.Elem()).Interface()) == nil
+}
+
+// writeJSON saves v so that a crash or power cut leaves the old version or
+// the new one, never half of each or an empty file: the new version is
+// written beside the old, flushed to disk, then swapped in.
 func writeJSON(path string, v any) {
+	saveJSON(path, v, false)
+}
+
+// writeJSONKeep is writeJSON that also keeps the version before as .bak, for
+// the files that would hurt to lose (the download list, the settings).
+func writeJSONKeep(path string, v any) {
+	saveJSON(path, v, true)
+}
+
+func saveJSON(path string, v any, keep bool) {
 	b, err := json.MarshalIndent(v, "", "  ")
 	if err != nil {
 		return
 	}
-	tmp := path + ".tmp"
-	if os.WriteFile(tmp, b, 0o600) == nil {
-		os.Rename(tmp, path)
+	if err := writeFileSynced(path+".tmp", b, 0o600); err != nil {
+		return
 	}
+	if keep {
+		os.Rename(path, path+".bak")
+	}
+	os.Rename(path+".tmp", path)
+}
+
+// writeFileSynced writes a file and waits until the disk has it.
+func writeFileSynced(path string, b []byte, perm os.FileMode) error {
+	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, perm)
+	if err != nil {
+		return err
+	}
+	_, err = f.Write(b)
+	if err == nil {
+		err = f.Sync()
+	}
+	if cerr := f.Close(); err == nil {
+		err = cerr
+	}
+	if err != nil {
+		os.Remove(path)
+	}
+	return err
 }
 
 // ---------- views ----------

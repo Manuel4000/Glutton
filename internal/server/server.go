@@ -535,6 +535,12 @@ func (s *Server) events(w http.ResponseWriter, r *http.Request) {
 	s.pages.Add(1)
 	defer s.pages.Add(-1)
 	focus := r.URL.Query().Get("focus")
+	// delta=1: send the order of the list and only the downloads that changed
+	// since the last message on this connection, not the whole list each time
+	// (a long list of finished downloads would otherwise be resent twice a
+	// second while nothing happens).
+	delta := r.URL.Query().Get("delta") == "1"
+	sent := map[string]string{}
 	t := time.NewTicker(500 * time.Millisecond)
 	defer t.Stop()
 	for {
@@ -546,7 +552,27 @@ func (s *Server) events(w http.ResponseWriter, r *http.Request) {
 				detail = &v
 			}
 		}
-		b, _ := json.Marshal(map[string]any{"downloads": views, "stats": st, "detail": detail})
+		var msg any = map[string]any{"downloads": views, "stats": st, "detail": detail}
+		if delta {
+			order := make([]string, len(views))
+			changed := []json.RawMessage{}
+			seen := make(map[string]bool, len(views))
+			for i, v := range views {
+				order[i], seen[v.ID] = v.ID, true
+				vb, _ := json.Marshal(v)
+				if sent[v.ID] != string(vb) {
+					sent[v.ID] = string(vb)
+					changed = append(changed, vb)
+				}
+			}
+			for id := range sent {
+				if !seen[id] {
+					delete(sent, id)
+				}
+			}
+			msg = map[string]any{"order": order, "changed": changed, "stats": st, "detail": detail}
+		}
+		b, _ := json.Marshal(msg)
 		if _, err := fmt.Fprintf(w, "data: %s\n\n", b); err != nil {
 			return
 		}

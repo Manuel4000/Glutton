@@ -497,3 +497,39 @@ func TestPeerBugHoldingLockStillCrashes(t *testing.T) {
 		t.Fatalf("want a crash; got %v:\n%s", err, out)
 	}
 }
+
+// A remembered port that can't be had (busy, or reserved by Windows for
+// Hyper-V in a block with its neighbours) mustn't stop torrents: another
+// port is found.
+func TestPortTakenFindsAnother(t *testing.T) {
+	base, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	p := base.Addr().(*net.TCPAddr).Port
+	base.Close()
+	var held []net.Listener
+	for i := 0; i < 25; i++ { // a reserved block: the port and its neighbours
+		if l, err := net.Listen("tcp", fmt.Sprintf(":%d", p+i)); err == nil {
+			held = append(held, l)
+		}
+	}
+	defer func() {
+		for _, l := range held {
+			l.Close()
+		}
+	}()
+	c, err := NewClient(ClientConfig{Port: p, NoTrackers: true, NoDHT: true, NoLSD: true})
+	if err != nil {
+		t.Fatalf("no port found: %v", err)
+	}
+	defer c.Close()
+	if c.Port >= p && c.Port < p+25 {
+		t.Fatalf("got port %d, one of the busy ones", c.Port)
+	}
+	for _, q := range portsToTry(0) {
+		if q != 0 && (q < 20000 || q >= 49000) {
+			t.Fatalf("random port %d outside 20000-48999", q)
+		}
+	}
+}

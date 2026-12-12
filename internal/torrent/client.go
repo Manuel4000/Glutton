@@ -73,24 +73,21 @@ func NewClient(cfg ClientConfig) (*Client, error) {
 			fmt.Sscan(string(b), &port)
 		}
 	}
-	if port == 0 {
-		var r [2]byte
-		rand.Read(r[:])
-		port = 20000 + int(r[0])<<8%40000 + int(r[1])
-	}
 	var err error
-	for try := 0; try < 20; try++ {
-		c.ln, err = net.Listen("tcp", fmt.Sprintf(":%d", port))
-		if err == nil {
-			if c.cfg.NoDHT {
-				break
-			}
-			if c.DHT, err = newDHT(port); err == nil {
-				break
-			}
-			c.ln.Close()
+	for _, p := range portsToTry(port) {
+		if c.ln, err = net.Listen("tcp", fmt.Sprintf(":%d", p)); err != nil {
+			continue
 		}
-		port++
+		got := c.ln.Addr().(*net.TCPAddr).Port
+		if c.cfg.NoDHT {
+			port = got
+			break
+		}
+		if c.DHT, err = newDHT(got); err == nil {
+			port = got
+			break
+		}
+		c.ln.Close()
 	}
 	if err != nil {
 		return nil, fmt.Errorf("cannot open a BitTorrent port: %w", err)
@@ -427,3 +424,25 @@ func FetchTorrentFile(ctx context.Context, hc *http.Client, u string) (*Meta, er
 }
 
 func infoHashOf(raw []byte) [20]byte { return sha1.Sum(raw) }
+
+// portsToTry: the port asked for or remembered and a few after it (it may
+// just be busy), then random ones, then any port the system picks.
+//
+// The random ones stay below 49152, where Windows hands out ports on its
+// own: Hyper-V, WSL and Docker reserve blocks of about a hundred ports
+// there, often different ones after each restart, and binding to one fails
+// with "access permissions", as does every neighbour in its block.
+func portsToTry(port int) []int {
+	var out []int
+	if port > 0 {
+		for i := 0; i < 5 && port+i < 65536; i++ {
+			out = append(out, port+i)
+		}
+	}
+	for i := 0; i < 15; i++ {
+		var r [2]byte
+		rand.Read(r[:])
+		out = append(out, 20000+(int(r[0])<<8|int(r[1]))%29000)
+	}
+	return append(out, 0)
+}

@@ -784,6 +784,9 @@ func (d *Download) restoreKidsLocked() {
 		for _, s := range st.Segs {
 			c.segs = append(c.segs, &segment{start: s[0], pos: s[0], end: s[1]})
 		}
+		if len(st.Segs) > 0 {
+			c.dur, c.durSet = durable{segs: st.Segs, done: st.Done}, true
+		}
 		k.finished = st.Finished
 		if st.Finished {
 			c.status = StatusDone
@@ -799,12 +802,8 @@ func (d *Download) streamStatesLocked() []StreamState {
 		c := k.d
 		c.mu.Lock()
 		st := StreamState{Role: k.role, Format: k.format, Desc: k.desc, File: c.filename, Est: k.est, Size: c.size,
-			RangeOK: c.rangeOK, Probed: c.probed, ETag: c.etag, LastMod: c.lastMod, Done: c.done.Load(), Finished: k.finished}
-		for _, s := range c.segs {
-			if p, e := s.bounds(); p < e {
-				st.Segs = append(st.Segs, [2]int64{p, e})
-			}
-		}
+			RangeOK: c.rangeOK, Probed: c.probed, ETag: c.etag, LastMod: c.lastMod, Finished: k.finished}
+		st.Segs, st.Done = c.savedLocked()
 		c.mu.Unlock()
 		out = append(out, st)
 	}
@@ -815,6 +814,8 @@ func (d *Download) removeStreamFilesLocked() {
 	for _, k := range d.vid.kids {
 		os.Remove(k.d.partPath())
 		os.Remove(k.d.finalPath())
+		k.d.segFlush.Wait() // a paused stream's last flush of its pieces (segdurable.go)
+		os.RemoveAll(k.d.partPath() + ".segs")
 	}
 }
 
@@ -1039,7 +1040,7 @@ func (d *Download) runVideo() {
 				}
 				return
 			}
-			c.closeFile()
+			c.releaseFile() // joined into the video next, then deleted: no need to flush
 			if err := os.Rename(c.partPath(), c.finalPath()); err != nil {
 				errCh <- fmt.Errorf("could not keep the %s stream: %w", k.role, err)
 				return

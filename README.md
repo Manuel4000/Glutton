@@ -46,7 +46,7 @@ zero dependencies, and it shows you every bite.
 | any time | A connection that finishes early **steals** half-eaten work from the slowest one, split so both finish at the same instant. |
 | any time | With two networks ticked (Wi-Fi and Ethernet, or a phone), each new connection goes over **whichever network is delivering more**. |
 | the last seconds | Nothing left worth splitting, and one connection is crawling? A spare connection **races it for the same bytes**. Whichever gets there first wins; the other is cut. |
-| the end | No merge step: every connection wrote straight into its place in a pre-allocated file. The checksum was **computed while the bytes came in**, so checking it takes milliseconds. Then Glutton **remembers how many connections this server liked**, so the next download starts there. |
+| the end | No merge step: every connection wrote straight into its place in a file sized up front. The checksum was **computed while the bytes came in**, so checking it takes milliseconds. Then Glutton **remembers how many connections this server liked**, so the next download starts there. |
 
 You can watch all of it happen: the chunk map shows every byte being eaten, and the
 **Decisions** tab logs every choice in plain words ("Replaced slow connection #18 (7.8 KB/s vs
@@ -263,9 +263,15 @@ and so does one overloaded front end.
 - **4 MB socket receive buffers**, for fast links to far-away servers.
 - **The probe is the first connection.** The opening request asks for `bytes=0-` and keeps
   reading, instead of being thrown away after the headers.
-- **No merge step.** Space is reserved up front, and every connection writes at its own offset.
+- **No merge step.** Every connection writes at its own offset in a file sized up front: sparse
+  on Windows, so NTFS doesn't write zeros ahead of each connection first (that once cost a
+  multi-second stall at the start of every download), and reserved on Linux. Free space is
+  checked before the first byte.
 - **Safe resume.** `If-Range` with the ETag or Last-Modified catches a file that changed on the
   server, instead of stitching two versions together.
+- **Survives a power cut.** Progress is saved only once the system confirms those bytes are on
+  disk, so a crash can cost a few seconds of re-downloading but never leaves zeros in a file.
+  The download list is written whole and flushed before it replaces the old one, which is kept.
 - **Stalled connections** (no bytes for 10 s in Gorge) are cut and redialled.
 - **One TLS session for 128 connections.** The first connection does a full handshake; the rest
   resume its session from a shared cache and skip the certificate exchange and its verification.
@@ -453,7 +459,8 @@ glutton add <url>                                      # hand a link to the runn
 glutton serve --listen 0.0.0.0:7171                    # no window, e.g. on a home server
 ```
 
-Ctrl+C pauses. Run the same command again to resume. On Windows, use `glutton-cli.exe`.
+Ctrl+C pauses. Run the same command again to resume; that works after a crash, a closed terminal
+or a full disk too. On Windows, use `glutton-cli.exe`.
 
 ## Where Glutton keeps its files
 

@@ -3,6 +3,8 @@
 /dist/
 /glutton
 /glutton.exe
+/cmd/glutton/glutton
+/cmd/glutton/glutton.exe
 /testserver
 /btlab
 *.test

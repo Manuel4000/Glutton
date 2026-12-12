@@ -335,6 +335,7 @@ func TestYouTubeEndToEnd(t *testing.T) {
 	if err := m.Pause(d.ID); err != nil {
 		t.Fatal(err)
 	}
+	m.Settle(10 * time.Second) // the pause's flush, after which the saved progress is exact
 	rec := d.record()
 	if rec.Opts.Video == nil || len(rec.Opts.Video.Streams) != 2 || rec.Opts.Video.Streams[0].Done == 0 {
 		t.Fatalf("stream progress not saved: %+v", rec.Opts.Video)
@@ -502,7 +503,7 @@ func TestFetchTools(t *testing.T) {
 		t.Fatalf("fetch: %+v", st)
 	}
 	fi, err := os.Stat(st.Path)
-	if err != nil || fi.Mode()&0o100 == 0 {
+	if err != nil || (runtime.GOOS != "windows" && fi.Mode()&0o100 == 0) { // Windows has no execute bit
 		t.Fatalf("installed helper should be executable: %v %v", err, fi)
 	}
 

@@ -15,6 +15,8 @@ import (
 	"sync"
 	"sync/atomic"
 	"time"
+
+	"github.com/Manuel4000/Glutton/internal/disk"
 )
 
 // Zip X-ray: a ZIP's table of contents sits at its end, so a couple of small
@@ -207,6 +209,7 @@ func (r *httpReaderAt) spillRange(off, n int64, conns int) error {
 	if err != nil {
 		return err
 	}
+	disk.Sparse(f) // chunks land slightly out of order
 	const chunk = 4 << 20
 	jobs := make(chan int64)
 	errs := make(chan error, conns)
