@@ -38,6 +38,9 @@ All notable changes to Glutton. Versions follow [semantic versioning](https://se
   and the download map redrew itself 60 times a second whenever a download's details were open.
   Now Glutton sends only the downloads that changed, only redraws rows whose text changed, stops
   the map when nothing on it moves, and draws nothing while the window is minimized: about 1%.
+- **Shortest first no longer jumps at a blip.** Its trial (do the other downloads lend this one
+  their bandwidth?) could be won by a single second of catch-up after a brief stall; the gain now
+  has to hold for two seconds in a row.
 - **Pausing is instant.** It used to wait for the download's background checksum to catch up
   with what was already written, which on Windows took up to 3 seconds on a fast line; now it
   takes a millisecond. Pause all no longer stops downloads one at a time (starting queued ones

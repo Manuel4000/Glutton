@@ -34,6 +34,7 @@ type shareState struct {
 	backoff time.Time
 	total   float64 // EWMA of the candidates' combined speed
 	t0, s0  float64 // combined and leader speed before the trial
+	wins    int     // trial: seconds in a row the leader has been clearly faster
 	lenders map[*Download]bool
 }
 
@@ -135,7 +136,7 @@ func (m *Manager) shareTick(now time.Time) {
 		if now.Before(s.backoff) || s.total <= 0 {
 			return
 		}
-		s.t0, s.s0 = s.total, speedOf(cands[0])
+		s.t0, s.s0, s.wins = s.total, speedOf(cands[0]), 0
 		lend(cands[0])
 		s.phase, s.until = "trial", now.Add(shareTrial)
 	case "trial":
@@ -144,7 +145,14 @@ func (m *Manager) shareTick(now time.Time) {
 			return
 		}
 		lead := speedOf(s.leader)
-		won := s.total >= 0.85*s.t0 && lead >= 1.2*s.s0
+		if s.total >= 0.85*s.t0 && lead >= 1.2*s.s0 {
+			s.wins++
+		} else {
+			s.wins = 0
+		}
+		// A gain must last: a burst of catch-up after a short stall (Windows
+		// holds writes while it flushes a file) looks like one for a second.
+		won := s.wins >= 2
 		if now.Before(s.until) && !(won && now.After(s.until.Add(-shareTrial*2/3))) {
 			return // a clear win can be called early; a loss only at the end
 		}
