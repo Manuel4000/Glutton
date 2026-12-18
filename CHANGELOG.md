@@ -4,6 +4,23 @@ All notable changes to Glutton. Versions follow [semantic versioning](https://se
 
 ## Unreleased
 
+- **Links that expire part way no longer wither.** Signed links (Amazon S3, Cloudflare R2, Google
+  Cloud Storage, CloudFront, Azure, and the sites built on them) stop taking new requests at a set
+  time, while connections already open keep streaming. Glutton used to carry on replacing "slow"
+  connections and splitting work off, and every new request was refused, so each replacement
+  threw away a connection it could never get back and the download slowed to a stop. Now, as soon
+  as a new connection is refused while others still stream, or the link's own signature says its
+  time is up, Glutton keeps every open connection, replaces and splits nothing more, and a
+  connection that finishes its piece carries straight on into the next one if nobody else can
+  fetch it (its request already covers those bytes). Glutton also says up front when a link is
+  signed to stop working. If bytes are left that no open connection can reach, the download stops
+  with how much is left, and **Use a new link** takes a fresh link for the same file and carries on,
+  keeping everything already downloaded (it checks the size and version, so another file can't be
+  stitched in).
+- **No more pointless replacements under a total cap.** Once Glutton has worked out that the server
+  caps the download's total speed, a slow connection is only replaced if it has all but stopped:
+  the connections share one speed, so a replacement can't be faster, and it costs a new request.
+
 - **Hugging Face.** Paste a model, dataset or space, or a folder in one, and **Pick files** lists
   everything in it with sizes, grouped into weights, data, config and the rest. What you tick goes
   into a folder named after the repository, keeping its folders, each file at full speed, and

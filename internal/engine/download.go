@@ -234,7 +234,10 @@ type Download struct {
 	segActive   atomic.Int32   // HLS/DASH pieces in flight
 	bugged      atomic.Bool    // a connection hit a bug (see guard.go)
 	segPeak     atomic.Int32
-	serving     int // connections receiving data right now
+	serving     int       // connections receiving data right now
+	linkShut    bool      // the link takes no new connections (linkexpiry.go)
+	linkExp     time.Time // when a signed link says it stops working
+	carried     int       // pieces finished by a neighbour's connection after the link shut
 	peakServing int
 	bestSpeed   float64
 	bestTarget  int
@@ -578,6 +581,8 @@ func (d *Download) prepare() error {
 	default:
 		d.eventLocked("ramp", "Starting with %d connections (%s mode, up to %d)", d.target, d.g.Name, d.maxConns)
 	}
+	d.linkShut = false
+	d.noteExpiryLocked(time.Now())
 	if resumed && d.size > 0 {
 		d.eventLocked("info", "Resuming: %s of %s already on disk", HumanBytes(float64(d.done.Load())), HumanBytes(float64(d.size)))
 	}
@@ -1000,9 +1005,17 @@ func (d *Download) control(now time.Time, dt float64) {
 		}
 	}
 
-	// Stalled connections: reconnect.
+	if !d.linkShut && !d.linkExp.IsZero() && now.After(d.linkExp) {
+		d.shutLinkLocked("its signature expired at " + d.linkExp.Local().Format("15:04:05"))
+	}
+	if d.linkShut && len(d.workers) == 0 && d.size > 0 && d.done.Load() < d.size {
+		d.sendFatal(d.linkGoneErrLocked())
+	}
+
+	// Stalled connections: reconnect (unless the link takes no new ones:
+	// then a quiet connection may still wake up, and nothing can replace it).
 	for _, w := range d.workers {
-		if w.cancel != nil && !w.backoff && now.Sub(w.connAt) > d.g.Stall &&
+		if !d.linkShut && w.cancel != nil && !w.backoff && now.Sub(w.connAt) > d.g.Stall &&
 			now.Sub(time.Unix(0, w.lastByteAt.Load())) > d.g.Stall {
 			w.evicted.Store(true)
 			w.cancel()
@@ -1010,7 +1023,7 @@ func (d *Download) control(now time.Time, dt float64) {
 		}
 	}
 
-	if !d.opts.Static && d.rangeOK {
+	if !d.opts.Static && d.rangeOK && !d.linkShut {
 		d.evictSlowLocked(now)
 		d.adaptLocked(now, active)
 		d.shedLocked(now, active)
@@ -1031,7 +1044,7 @@ func (d *Download) control(now time.Time, dt float64) {
 	d.segs = kept
 
 	// Spawn workers up to target, each with work already assigned.
-	for len(d.workers) < d.target {
+	for len(d.workers) < d.target && !d.linkShut {
 		w := &worker{id: d.nextWID}
 		seg := d.assignLocked(w)
 		if seg == nil {
@@ -1043,7 +1056,7 @@ func (d *Download) control(now time.Time, dt float64) {
 		d.newConns++
 		go d.runWorker(w, seg)
 	}
-	if _, needs := d.focusSegLocked(); needs && d.rangeOK && len(d.workers) < d.maxConns+2 {
+	if _, needs := d.focusSegLocked(); needs && d.rangeOK && !d.linkShut && len(d.workers) < d.maxConns+2 {
 		w := &worker{id: d.nextWID}
 		if seg := d.assignLocked(w); seg != nil {
 			d.nextWID++
@@ -1222,7 +1235,15 @@ func (d *Download) evictSlowLocked(now time.Time) {
 	sort.Float64s(speeds)
 	med := speeds[len(speeds)/2]
 	var worst *worker
+	// Under a cap on the total (diag.go), the connections share one fixed
+	// speed: replacing a slow one can't raise it, only costs a new request
+	// (and with a link that limits requests, or expires, loses the stream).
+	// Only connections that have all but stopped are replaced then.
+	shared := d.diag.kind == "total"
 	for _, w := range cands {
+		if shared && w.speed > 16<<10 {
+			continue
+		}
 		if w.speed < d.g.EvictRatio*med && (worst == nil || w.speed < worst.speed) {
 			p, e := w.seg.bounds()
 			if float64(e-p)/math.Max(w.speed, 1) > 4 {
@@ -1622,9 +1643,10 @@ func (d *Download) runWorker(w *worker, seg *segment) {
 		}
 		if seg == nil {
 			d.mu.Lock()
-			if len(d.workers) > d.target {
+			if len(d.workers) > d.target || d.linkShut { // shut: a new request would be refused
 				delete(d.workers, w.id)
 				d.mu.Unlock()
+				d.dropWorker(w, nil)
 				return
 			}
 			seg = d.assignLocked(w)
@@ -1660,6 +1682,9 @@ func (d *Download) runWorker(w *worker, seg *segment) {
 		d.notServingLocked(w)
 		w.cancel = nil
 		seg.release(w)
+		if w.seg != nil && w.seg != seg { // it carried on into a neighbour's piece
+			w.seg.release(w)
+		}
 		w.seg = nil
 		seg = nil
 		evicted := w.evicted.Swap(false)
@@ -1710,11 +1735,30 @@ func (d *Download) runWorker(w *worker, seg *segment) {
 				d.eventLocked("mirror", "Source %s keeps failing (%s) — resting it for %s", m.host, fe.msg, time.Until(m.deadUntil).Round(time.Second))
 			}
 		}
-		if !fe.throttle && (failures == 1 || failures%5 == 0) { // refusals are summed up in "throttle" events
-			d.eventLocked("error", "Connection #%d: %s — retrying", w.id, fe.msg)
-		}
 		if fe.status == 401 || fe.status == 403 || fe.status == 410 {
 			m.resolved = "" // signed redirect may have expired: re-resolve
+			if d.serving > 0 && len(d.mirrors) == 1 {
+				// Refused while others still stream: the link expired
+				// (or allows only so many). Keep what's open.
+				d.shutLinkLocked(fmt.Sprintf("the server refused a new one with %d while %d kept streaming", fe.status, d.serving))
+			}
+			if d.linkShut {
+				d.mu.Unlock()
+				d.dropWorker(w, nil)
+				return
+			}
+			if d.serving == 0 && failures >= 3 && d.done.Load() > 0 {
+				d.mu.Unlock()
+				d.dropWorker(w, nil)
+				d.mu.Lock()
+				err := d.linkGoneErrLocked()
+				d.mu.Unlock()
+				d.sendFatal(err)
+				return
+			}
+		}
+		if !fe.throttle && (failures == 1 || failures%5 == 0) { // refusals are summed up in "throttle" events
+			d.eventLocked("error", "Connection #%d: %s — retrying", w.id, fe.msg)
 		}
 		streak := d.failStreak
 		w.backoff = true
@@ -1889,41 +1933,60 @@ func (d *Download) readBody(ctx context.Context, w *worker, s *segment, m *mirro
 
 	flush := func() (bool, error) {
 		got := int64(fill)
-		s.mu.Lock()
-		p, e := s.pos, s.end
-		var off int64 // bytes at the front of buf that are already on disk
-		if at < p {
-			off = min(p-at, got)
-		}
-		k := got - off
+		var wrote int64
 		stop := false
-		if p >= e {
-			k, stop = 0, true
-		} else if p+k >= e {
-			k, stop = e-p, true
-		}
-		if k > 0 {
-			if _, werr := d.file.WriteAt(buf[off:off+k], p); werr != nil {
-				s.mu.Unlock()
-				if disk.IsFull(werr) {
-					return true, &fetchErr{msg: errDiskFull.Error(), fatal: true}
+		for {
+			s.mu.Lock()
+			p, e := s.pos, s.end
+			var off int64 // bytes at the front of buf that are already on disk
+			if at < p {
+				off = min(p-at, got)
+			}
+			k := got - off
+			hit := false
+			if p >= e {
+				k, hit = 0, true
+			} else if p+k >= e {
+				k, hit = e-p, true
+			}
+			if k > 0 {
+				if _, werr := d.file.WriteAt(buf[off:off+k], p); werr != nil {
+					s.mu.Unlock()
+					if disk.IsFull(werr) {
+						return true, &fetchErr{msg: errDiskFull.Error(), fatal: true}
+					}
+					return true, &fetchErr{msg: "disk write failed: " + werr.Error(), fatal: true}
 				}
-				return true, &fetchErr{msg: "disk write failed: " + werr.Error(), fatal: true}
+				s.pos = p + k
+				wrote += k
+				if hit && s.race {
+					s.winner = w.id
+				}
 			}
-			s.pos = p + k
-			if stop && s.race {
-				s.winner = w.id
+			s.mu.Unlock()
+			if !hit {
+				break
 			}
+			// This piece is done. If the link takes no new connections, carry
+			// on into the next piece when nobody else has it: this response
+			// is already bringing its bytes (linkexpiry.go).
+			d.mu.Lock()
+			nx := d.carryOnLocked(w, s, e, end)
+			d.mu.Unlock()
+			if nx == nil {
+				stop = true
+				break
+			}
+			s = nx
 		}
-		s.mu.Unlock()
 		at += got
 		fill = 0
 		lastFlush = time.Now()
 		w.connBytes.Add(got) // the connection's real speed, even for bytes it lost a race for
-		if k > 0 {
-			d.done.Add(k)
-			d.recv.Add(k)
-			m.bytes.Add(k)
+		if wrote > 0 {
+			d.done.Add(wrote)
+			d.recv.Add(wrote)
+			m.bytes.Add(wrote)
 		}
 		if err := d.limiter.Wait(ctx, got); err != nil {
 			return true, err

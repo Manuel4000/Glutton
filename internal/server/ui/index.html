@@ -663,6 +663,14 @@ dialog::backdrop { background: rgba(10, 11, 10, .55); }
   <div class="dlg-body"><p id="askText" style="margin:0 0 6px;color:var(--text-2);font-size:var(--s3)"></p><ul id="askList" style="margin:10px 0 0;padding-left:18px;font-size:var(--s2)"></ul></div>
   <div class="dlg-foot" style="justify-content:flex-end"><button class="btn ghost" id="askNo">Cancel</button><button class="btn danger" id="askYes"></button></div>
 </dialog>
+<dialog id="relink" aria-labelledby="relinkTitle" style="width:min(520px, calc(100vw - 28px))">
+  <form method="dialog">
+    <div class="dlg-head"><h3 id="relinkTitle">Use a new link</h3></div>
+    <div class="dlg-body"><p id="relinkText" style="margin:0 0 10px;color:var(--text-2);font-size:var(--s3)"></p>
+      <div class="field full"><label for="relinkURL">New link for the same file</label><input type="text" id="relinkURL" spellcheck="false" autocomplete="off" placeholder="https://…"></div></div>
+    <div class="dlg-foot" style="justify-content:flex-end"><button class="btn ghost" value="cancel">Cancel</button><button class="btn gold" value="go" id="relinkGo">Carry on</button></div>
+  </form>
+</dialog>
 <div class="toast" id="toast" role="status"></div>
 
 <script>
@@ -1283,10 +1291,12 @@ function actionsFor(d) {
       if (d.kind === "video" && helpersMissing().length && tool("yt-dlp").canFetch) primary.push(["Install components", "helpers", "rat", ""]);
       else if (d.kind === "video" && /^yt-dlp|couldn.t install/i.test(d.error || "") && tool("yt-dlp").canFetch) primary.push(["Reinstall yt-dlp", "reinstall", "rat", ""]);
       if (d.kind === "video" && /needs ffmpeg/.test(d.error || "") && !tool("ffmpeg").path && tool("ffmpeg").canFetch) primary.push(["Install ffmpeg", "ffmpeg", "rat", ""]);
+      if (d.kind === "http" && /link expired|refused access|\(40[13]\)|\(410\)/.test(d.error || "")) { primary.push(["Use a new link", "relink", "gold", ""]); break; }
       primary.push(/changed on the server|checksum|no longer offered/.test(d.error || "") ? ["Start over", "restart", "gold", ""] : ["Try again", "retry", "gold", ""]); break;
     case "completed": primary.push(["Open", "open", "gold", ""]); if (d.archive && !d.extracted) primary.push(["Extract", "extract", "", ""]); break;
   }
   const more = [["Show in folder", "reveal"], ["Copy link", "copy"], ["Copy report", "report"], null, ["Remove from list", "remove"]];
+  if (d.kind === "http" && d.status !== "completed") more.splice(2, 0, ["Use a new link…", "relink"]);
   more.push(["Delete from disk…", "delete", "danger"]);
   return { primary, more };
 }
@@ -1297,9 +1307,23 @@ async function act(d, a) {
   if (a === "ffmpeg") { getHelpers(["ffmpeg"]); return; }
   if (a === "copy") { try { await navigator.clipboard.writeText(d.url); toast("Link copied"); } catch (e) { toast(d.url); } return; }
   if (a === "report") return copyReport(d);
+  if (a === "relink") return relink(d);
   if (a === "remove" || a === "delete") return bulk(a, [d]);
   if (a === "extract") toast("Unpacking…");
   try { await api("POST", `/api/downloads/${d.id}/${a}`); } catch (e) { toast(e.message); }
+}
+
+// A fresh link for the same file: a signed link expired, say. What's on disk is kept.
+function relink(d) {
+  const dlg = $("relink");
+  $("relinkText").textContent = `${bytes(d.done)} of “${nameOf(d)}” is already here and stays. Copy a fresh link for the same file from the site (the old one may have been signed to expire) and paste it below. Glutton checks it's the same file before carrying on.`;
+  $("relinkURL").value = "";
+  dlg.onclose = async () => {
+    if (dlg.returnValue !== "go") return;
+    const url = $("relinkURL").value.trim(); if (!url) return;
+    try { await api("POST", `/api/downloads/${d.id}/link`, { url }); toast("Carrying on with the new link"); } catch (e) { toast(e.message); }
+  };
+  dlg.showModal(); $("relinkURL").focus();
 }
 
 // Everything Glutton saw and decided for one download, as text to paste into a

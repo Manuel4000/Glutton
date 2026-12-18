@@ -110,6 +110,17 @@ func New(mgr *engine.Manager, dataDir, listen string) *Server {
 		w.Write([]byte(d.Report(s.About.Version)))
 	}))
 	mux.HandleFunc("DELETE /api/downloads/{id}", s.auth(s.remove))
+	mux.HandleFunc("POST /api/downloads/{id}/link", s.auth(func(w http.ResponseWriter, r *http.Request) {
+		var req struct {
+			URL string `json:"url"`
+		}
+		json.NewDecoder(http.MaxBytesReader(w, r.Body, 64<<10)).Decode(&req)
+		if err := s.mgr.Relink(r.PathValue("id"), req.URL); err != nil {
+			writeJSON(w, 400, map[string]string{"error": err.Error()})
+			return
+		}
+		writeJSON(w, 200, map[string]bool{"ok": true})
+	}))
 	mux.HandleFunc("POST /api/downloads/{id}/{action}", s.auth(s.action))
 	mux.HandleFunc("POST /api/all/{action}", s.auth(s.allAction))
 	mux.HandleFunc("GET /api/settings", s.auth(s.getSettings))
