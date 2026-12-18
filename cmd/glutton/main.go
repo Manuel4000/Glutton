@@ -39,6 +39,8 @@ const usage = `Glutton %s — fast, adaptive downloads
   glutton add <url|curl> [...]    send links to the running app
   glutton peek <zip-url> [file...]  list a remote zip, or pull just some files out of it
   glutton grab <page-url>         list every downloadable file on a web page
+  glutton hf <url> [pattern...]   list a Hugging Face model, dataset or space, or download the
+                                  files that match ('*.safetensors' config.json onnx/)
   glutton serve [--listen addr] [--open]   run in the background without a window (headless OK)
   glutton token                   print the API token (for the browser extension)
 
@@ -103,6 +105,8 @@ func main() {
 		os.Exit(runPeek(args[1:]))
 	case "grab":
 		os.Exit(runGrab(args[1:]))
+	case "hf":
+		os.Exit(runHF(args[1:]))
 	default:
 		os.Exit(runGet(args))
 	}
@@ -362,6 +366,11 @@ func runGet(args []string) int {
 	if len(urls) == 0 && o.Torrent == "" {
 		fmt.Fprintf(os.Stderr, usage, version)
 		return 2
+	}
+	if ref, ok := engine.ParseHF(urls[0]); ok && !ref.File && len(urls) == 1 {
+		// A repository's page, not a file: say how to take its files.
+		fmt.Fprintf(os.Stderr, "That's the Hugging Face %s %s. To download its files:\n  glutton hf %s '*'            everything\n  glutton hf %s '*.safetensors' config.json\n\n", ref.Kind, ref.Repo, urls[0], urls[0])
+		return runHF([]string{urls[0]})
 	}
 	// Primary URL first: positional/curl arguments were prepended in order.
 	o.URLs = urls
@@ -633,6 +642,107 @@ func runGrab(args []string) int {
 			size = engine.HumanBytes(float64(l.Size))
 		}
 		fmt.Printf("%-12s %9s  %s\n", l.Category, size, l.URL)
+	}
+	return 0
+}
+
+// runHF lists a Hugging Face repository, or downloads the files matching the
+// patterns, one after another, into a folder named after the repository.
+func runHF(args []string) int {
+	valued := map[string]bool{"-d": true, "--dir": true, "-c": true, "--connections": true, "--init": true,
+		"-l": true, "--limit": true, "-H": true, "--header": true, "--proxy": true}
+	var link, dir string
+	var patterns, pass []string
+	for i := 0; i < len(args); i++ {
+		a := args[i]
+		name, _, hasEq := strings.Cut(a, "=")
+		switch {
+		case a == "-o" || a == "--output" || a == "-m" || a == "--mirror" || a == "--checksum" || a == "--sha256" || a == "--curl" ||
+			name == "--output" || name == "--mirror" || name == "--checksum" || name == "--sha256" || name == "--curl":
+			fmt.Fprintf(os.Stderr, "glutton: %s is for one file; with hf, each file keeps its name and is checked against the Hub's SHA-256\n", name)
+			return 2
+		case strings.HasPrefix(a, "-"):
+			if (name == "-d" || name == "--dir") && hasEq {
+				dir = a[len(name)+1:]
+				continue
+			}
+			if (a == "-d" || a == "--dir") && i+1 < len(args) {
+				dir = args[i+1]
+				i++
+				continue
+			}
+			pass = append(pass, a)
+			if valued[a] && !hasEq && i+1 < len(args) {
+				pass = append(pass, args[i+1])
+				i++
+			}
+		case link == "":
+			link = a
+		default:
+			patterns = append(patterns, a)
+		}
+	}
+	if link == "" {
+		fmt.Fprintln(os.Stderr, "usage: glutton hf <url> [pattern...]   e.g. glutton hf https://huggingface.co/Qwen/Qwen3-8B '*.safetensors' config.json")
+		return 2
+	}
+	mgr := engine.NewManager(dataDir(), false)
+	ref, files, err := mgr.HFList(context.Background(), link)
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "glutton:", err)
+		return 1
+	}
+	if len(patterns) == 0 {
+		var total int64
+		for _, f := range files {
+			total += f.Size
+			mark := " "
+			if f.SHA256 != "" {
+				mark = "✓" // checked against the Hub's SHA-256
+			}
+			fmt.Printf("%10s %s %s\n", engine.HumanBytes(float64(f.Size)), mark, f.Path)
+		}
+		fmt.Printf("%s: %d files, %s (✓ = checked when downloaded)\n", ref.Repo, len(files), engine.HumanBytes(float64(total)))
+		return 0
+	}
+	var picked []engine.HFFile
+	for _, f := range files {
+		for _, p := range patterns {
+			if engine.HFMatch(p, f.Path) {
+				picked = append(picked, f)
+				break
+			}
+		}
+	}
+	if len(picked) == 0 {
+		fmt.Fprintf(os.Stderr, "glutton: no file in %s matches %s (run glutton hf %s to see them all)\n", ref.Repo, strings.Join(patterns, " "), link)
+		return 1
+	}
+	if dir == "" {
+		dir = mgr.Settings().DownloadDir
+	}
+	var total int64
+	for _, f := range picked {
+		total += f.Size
+	}
+	fmt.Fprintf(os.Stderr, "%s: %d file%s, %s\n", ref.Repo, len(picked), map[bool]string{true: "s"}[len(picked) != 1], engine.HumanBytes(float64(total)))
+	for i, f := range picked {
+		fdir, name, ok := engine.HFPlace(dir, ref, f.Path)
+		if !ok {
+			continue
+		}
+		if fi, err := os.Stat(filepath.Join(fdir, name)); err == nil && fi.Size() == f.Size {
+			fmt.Fprintf(os.Stderr, "[%d/%d] %s: already here\n", i+1, len(picked), f.Path)
+			continue
+		}
+		fmt.Fprintf(os.Stderr, "[%d/%d] %s\n", i+1, len(picked), f.Path)
+		get := append([]string{ref.ResolveURL(f.Path), "-d", fdir, "-o", name}, pass...)
+		if f.SHA256 != "" {
+			get = append(get, "--sha256", f.SHA256)
+		}
+		if code := runGet(get); code != 0 {
+			return code // stopped (Ctrl+C) or failed: running the same command again picks up from here
+		}
 	}
 	return 0
 }

@@ -119,6 +119,16 @@ func New(mgr *engine.Manager, dataDir, listen string) *Server {
 	mux.HandleFunc("POST /api/downloads/{id}/files", s.auth(s.setFiles))
 	mux.HandleFunc("GET /api/zip", s.auth(s.zipList))
 	mux.HandleFunc("POST /api/grab", s.auth(s.grab))
+	mux.HandleFunc("GET /api/hf", s.auth(func(w http.ResponseWriter, r *http.Request) {
+		ctx, cancel := context.WithTimeout(r.Context(), 60*time.Second)
+		defer cancel()
+		ref, files, err := s.mgr.HFList(ctx, r.URL.Query().Get("url"))
+		if err != nil {
+			writeJSON(w, 400, map[string]string{"error": err.Error()})
+			return
+		}
+		writeJSON(w, 200, map[string]any{"ref": ref, "files": files, "capped": len(files) >= engine.HFMaxFiles})
+	}))
 	mux.HandleFunc("GET /api/video", s.auth(s.videoInfo))
 	mux.HandleFunc("GET /api/tools", s.auth(func(w http.ResponseWriter, r *http.Request) { writeJSON(w, 200, s.mgr.Tools()) }))
 	mux.HandleFunc("POST /api/tools/fetch", s.auth(s.fetchTools))
@@ -275,8 +285,9 @@ func (s *Server) get(w http.ResponseWriter, r *http.Request) {
 
 type addReq struct {
 	engine.Options
-	Text  string `json:"text"`  // free text: links (one per line) or a curl command
-	Limit string `json:"limit"` // "5M"
+	Text  string         `json:"text"`  // free text: links (one per line) or a curl command
+	Limit string         `json:"limit"` // "5M"
+	HF    *engine.HFPick `json:"hf"`    // files picked from a Hugging Face repository
 }
 
 func (s *Server) add(w http.ResponseWriter, r *http.Request) {
@@ -292,6 +303,22 @@ func (s *Server) add(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		req.RateLimit = rate
+	}
+	if req.HF != nil {
+		ds, errs := s.mgr.AddHF(req.Options, *req.HF)
+		ids, msgs := []string{}, []string{}
+		for _, d := range ds {
+			ids = append(ids, d.ID)
+		}
+		for _, e := range errs {
+			msgs = append(msgs, e.Error())
+		}
+		code := 200
+		if len(ids) == 0 {
+			code = 400
+		}
+		writeJSON(w, code, map[string]any{"ids": ids, "errors": msgs})
+		return
 	}
 	// Build jobs: a curl command is one job; plain text is one job per link.
 	var jobs [][]string
@@ -391,6 +418,9 @@ func (s *Server) parse(w http.ResponseWriter, r *http.Request) {
 	links := ExtractLinks(req.Text)
 	out := map[string]any{"kind": "links", "links": links}
 	if len(links) == 1 {
+		if ref, ok := engine.ParseHF(links[0]); ok {
+			out["hf"] = ref
+		}
 		if site := engine.VideoSite(links[0]); site != "" {
 			kind := "video"
 			if engine.IsPlaylistPage(links[0]) {

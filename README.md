@@ -141,6 +141,7 @@ There are three settings, under the mascot. The default is the one you'd expect.
 | **Links** | Splits across adaptive connections, steals work, replaces slow routes, learns each server. | HTTP ranges, `If-Range` |
 | **Torrents & magnets** | A complete BitTorrent client, written from scratch: trackers, DHT, peer exchange, your local network and web seeds, all at once. | BEP 3, 5, 6, 9, 10, 11, 14, 15, 19, 47 |
 | **Zip X-ray** | Reads a remote zip's table of contents in two tiny requests. Pick files; only their bytes are downloaded. | The ZIP central directory |
+| **Hugging Face** | Paste a model, dataset or space (or one of its folders): pick its files, which keep the repository's folders, each eaten at full speed and checked against the Hub's SHA-256. Gated and private repositories use your token. | The Hub's API, `HF_ENDPOINT` mirrors |
 | **Link grabber** | Paste a web page: every downloadable file on it, grouped by type, with sizes. | Page parsing, parallel HEAD |
 | **Patterns** | `photo[001-250].jpg`, `disk-[a-f].img`, `{amd64,arm64}/setup.exe` | curl-style globs |
 | **Mirror hunter** | Servers that know other copies say so in their headers. Glutton listens, and eats from all of them. | RFC 6249, Metalink (RFC 5854) |
@@ -416,6 +417,19 @@ Paste a magnet link, drop a `.torrent` on the window, or paste a link to one. Mu
 let you tick only the files you want. In Settings, **Open magnet links with Glutton** sends your
 browser's magnet links here; they wait for you to press Download.
 
+### Hugging Face
+
+Paste a model, dataset or space from huggingface.co, or a folder in one, and press **Pick files**:
+every file is listed with its size, grouped into weights, data, config and the rest. What you
+tick goes into a folder named after the repository, in its own folders, and every big file is
+checked against the SHA-256 the Hub publishes for it. A link to one file (its page or its
+download) works too, and is checked the same way.
+
+For gated or private repositories, accept the terms on huggingface.co, then put an access token
+in **Settings › Browser & identity**. If you've logged in with `huggingface-cli`, or set
+`HF_TOKEN`, Glutton uses that token without being told. It goes only to Hugging Face, never to
+the storage servers downloads are handed to. `HF_ENDPOINT` points Glutton at a mirror.
+
 ### Video sites
 
 ![A YouTube download, with video and sound streams eaten side by side](docs/youtube.png)
@@ -454,6 +468,8 @@ glutton <url> --seq                                    # in order, to play while
 glutton <url> --limit 5M                               # cap the speed, if you must
 glutton https://vimeo.com/… --quality 720             # video pages: auto, best, 2160…360, audio, mp3
 glutton peek https://example.com/big.zip docs/a.pdf    # pull one file out of a remote zip
+glutton hf https://huggingface.co/Qwen/Qwen3-8B        # list a model's files
+glutton hf https://huggingface.co/Qwen/Qwen3-8B '*.safetensors' '*.json'   # and download some
 glutton grab https://example.com/downloads/            # list every file linked from a page
 glutton add <url>                                      # hand a link to the running app
 glutton serve --listen 0.0.0.0:7171                    # no window, e.g. on a home server

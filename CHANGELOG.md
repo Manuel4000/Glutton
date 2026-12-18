@@ -4,6 +4,17 @@ All notable changes to Glutton. Versions follow [semantic versioning](https://se
 
 ## Unreleased
 
+- **Hugging Face.** Paste a model, dataset or space, or a folder in one, and **Pick files** lists
+  everything in it with sizes, grouped into weights, data, config and the rest. What you tick goes
+  into a folder named after the repository, keeping its folders, each file at full speed, and
+  every big file is checked against the SHA-256 the Hub publishes. A link to one file works too:
+  its page now downloads the file rather than the page, checked the same way. Gated and private
+  repositories use your access token, from Settings › Browser & identity, `HF_TOKEN`, or the one
+  `huggingface-cli login` saved; it goes only to Hugging Face, never to the servers that serve the
+  files or to a mirror. `HF_ENDPOINT` mirrors (hf-mirror.com) work. In a terminal,
+  `glutton hf <url>` lists the files and `glutton hf <url> '*.safetensors' config.json` downloads
+  the ones that match, skipping any already there.
+
 - **Much faster on Windows.** Glutton sized each new file up front, and NTFS then writes zeros
   over everything before the first byte a connection writes far into the file, while that
   connection waits. The second connection starts half way through, so every download began

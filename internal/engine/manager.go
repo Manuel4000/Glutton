@@ -48,6 +48,8 @@ type Settings struct {
 
 	Networks []string `json:"networks,omitempty"` // use these networks together (two or more); empty: the system's choice
 	Proxy    string   `json:"proxy,omitempty"`    // "" the system's, "direct", or http://, https://, socks5://host:port
+
+	HFToken string `json:"hfToken,omitempty"` // Hugging Face access token, for gated and private repositories
 }
 
 func DefaultSettings() Settings {
@@ -398,7 +400,7 @@ func (m *Manager) Add(o Options) (*Download, error) {
 	var urls []string
 	for _, u := range o.URLs {
 		if u = strings.TrimSpace(u); u != "" {
-			urls = append(urls, u)
+			urls = append(urls, hfDownloadURL(u)) // a Hugging Face file's page: the file
 		}
 	}
 	if len(urls) == 0 && o.Torrent == "" && o.Metalink == "" {

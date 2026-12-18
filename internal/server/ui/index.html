@@ -138,7 +138,7 @@ kbd.k { font: 11.5px var(--sans); border: 1px solid var(--rule); border-bottom-w
 .opts { display: none; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 10px 14px; margin-top: 12px; padding: 14px; border: 1px dashed var(--rule); border-radius: var(--r); }
 .opts.open { display: grid; }
 .field label { display: block; font-size: var(--s1); color: var(--text-2); margin-bottom: 4px; }
-.field input[type=text], .field input[type=number], .field select, .field textarea { width: 100%; border: 1.25px solid var(--rule); background: var(--surface); border-radius: var(--r-sm); padding: 7px 9px; font-size: var(--s2); color: var(--text); }
+.field input[type=text], .field input[type=password], .field input[type=number], .field select, .field textarea { width: 100%; border: 1.25px solid var(--rule); background: var(--surface); border-radius: var(--r-sm); padding: 7px 9px; font-size: var(--s2); color: var(--text); }
 .field textarea { resize: vertical; min-height: 38px; }
 .field.wide { grid-column: 1 / -1; }
 .check { display: flex; gap: 9px; align-items: flex-start; font-size: var(--s2); line-height: 1.35; }
@@ -528,6 +528,7 @@ dialog::backdrop { background: rgba(10, 11, 10, .55); }
       <button class="chip" id="ytFF" hidden>Install ffmpeg</button>
       <button class="chip hot" id="lookZip" hidden>Look inside this zip</button>
       <button class="chip hot" id="findFiles" hidden>Find files on this page</button>
+      <button class="chip hot" id="hfPick" hidden>Pick files</button>
       <button class="chip" id="lookVideo" hidden>Look for a video</button>
       <button class="chip quiet" id="openFile" title=".torrent, .meta4 or .metalink">Open a file</button>
       <button class="chip quiet" id="toggleOpts" aria-expanded="false" aria-controls="opts">Options</button>
@@ -626,6 +627,8 @@ dialog::backdrop { background: rgba(10, 11, 10, .55); }
         <h4>Browser &amp; identity</h4>
         <div class="field full"><label for="sToken">Browser extension key</label><div class="tokenbox"><input type="text" id="sToken" readonly><button type="button" class="btn" id="copyToken">Copy</button></div></div>
         <div class="field full"><label for="sUA">Browser identity (User-Agent)</label><input type="text" id="sUA" spellcheck="false"></div>
+        <div class="field full"><label for="sHF">Hugging Face access token</label><input type="password" id="sHF" spellcheck="false" autocomplete="off" placeholder="hf_… (only for gated or private models and datasets)"></div>
+        <p class="note full">Sent only to Hugging Face, never to the servers it hands downloads to. Leave it empty and Glutton uses <code>HF_TOKEN</code>, or the token <code>huggingface-cli login</code> saved, if there is one. Make a read-only token at huggingface.co › Settings › Access Tokens, and accept a gated model’s terms there first.</p>
         <div class="field full"><label for="sProxy">Proxy</label><input type="text" id="sProxy" spellcheck="false" placeholder="Your system's setting (or http://host:port, socks5://host:port, direct)"></div>
         <p class="note full">Downloads, video pages and torrent trackers go through it; torrent peers connect directly. With a proxy, Glutton doesn't hunt for server addresses: the proxy picks the route. Use socks5h:// to let the proxy look up names too.</p>
       </section>
@@ -733,7 +736,7 @@ const narrow = matchMedia("(max-width: 860px)");
 const setPh = () => (input.placeholder = narrow.matches ? "Feed me a link…" : "Feed me a link, a magnet, a web page or a zip…");
 narrow.addEventListener("change", setPh); setPh();
 /* Video pages: the server recognises the site (YouTube, Vimeo, Twitch…) */
-let lastVideo = null;
+let lastVideo = null, lastHF = null;
 const an = (w) => (/^[aeiouAEIOUX]/.test(w) && !/^(Uni|You)/.test(w) ? "An " : "A ") + w;
 function videoWhat(kind, site) {
   if (site === "HLS stream") return "An HLS stream (.m3u8)";
@@ -777,8 +780,8 @@ let toolsKey = "";
 async function preview() {
   const text = input.value.trim(), p = $("parsed");
   p.className = ""; p.title = "";
-  ["lookZip", "findFiles", "lookVideo", "ytHelpers", "ytQuality", "ytPick", "ytFF"].forEach((id) => ($(id).hidden = true));
-  lastVideo = null;
+  ["lookZip", "findFiles", "hfPick", "lookVideo", "ytHelpers", "ytQuality", "ytPick", "ytFF"].forEach((id) => ($(id).hidden = true));
+  lastVideo = null; lastHF = null;
   if (!text) { p.innerHTML = HINT; return; }
   try {
     const r = await api("POST", "/api/parse", { text });
@@ -794,6 +797,13 @@ async function preview() {
     const bits = []; if (webs) bits.push(`${webs} link${webs > 1 ? "s" : ""}`); if (mags) bits.push(`${mags} magnet${mags > 1 ? "s" : ""}`);
     p.textContent = bits.join(" and ") + (r.links.length > 1 ? (/[\[{]/.test(text) ? " — expanded from your pattern" : " — each its own download") : " ready");
     if (r.video) { lastVideo = r.video; p.className = "ok"; ytHint(r.video.kind, p, r.video.site); return; }
+    if (r.hf) {
+      const what = { model: "model", dataset: "dataset", space: "space" }[r.hf.kind] || "repository";
+      if (r.hf.file) { p.textContent = `A file from the Hugging Face ${what} ${r.hf.repo}, checked against the Hub’s SHA-256 when it’s done`; return; }
+      lastHF = r.links[0]; $("hfPick").hidden = false;
+      p.textContent = `A Hugging Face ${what}: ${r.hf.repo}${r.hf.path ? " › " + r.hf.path : ""}${r.hf.rev !== "main" ? ` (${r.hf.rev})` : ""}. Pick its files; they keep their folders`;
+      return;
+    }
     if (r.videos) p.textContent += ` (${r.videos} video page${r.videos > 1 ? "s" : ""})`;
     if (r.links.length === 1 && !mags) {
       let path = ""; try { path = new URL(r.links[0]).pathname.toLowerCase(); } catch (e) {}
@@ -820,6 +830,7 @@ async function add(textOverride) {
   const text = (typeof textOverride === "string" ? textOverride : input.value).trim();
   if (!text) { input.focus(); return; }
   if (lastVideo && lastVideo.kind === "playlist" && text === input.value.trim()) { openPlaylist(text); return; }
+  if (lastHF && text === input.value.trim()) { pickHF(lastHF); return; } // a repository's page: its files, not the page
   try {
     const r = await api("POST", "/api/downloads", { ...optsBody(), text });
     if (typeof textOverride !== "string") clearInput();
@@ -981,6 +992,25 @@ $("findFiles").addEventListener("click", async () => {
       async (chosen) => { const res = await api("POST", "/api/downloads", { ...optsBody(), text: chosen.map((c) => c.url).join("\n") }); toast(`${res.ids.length} downloads on the plate`); clearInput(); if (res.ids[0]) select(res.ids[0]); });
   } catch (e) { toast(e.message); }
 });
+const hfCat = (p) => { const x = (p.split(".").pop() || "").toLowerCase(); return /^(safetensors|bin|pt|pth|ckpt|gguf|onnx|h5|msgpack|tflite|mlmodel|pkl|npz)$/.test(x) ? "Weights" : /^(parquet|arrow|csv|tsv|jsonl|zst|tar|gz|zip|txt)$/.test(x) && p.includes("/") ? "Data" : /^(json|model|tiktoken|vocab)$/.test(x) || /tokenizer|vocab|merges/.test(p) ? "Config & tokenizer" : x === "md" || p === ".gitattributes" ? "Readme & notes" : x ? x.toUpperCase().slice(0, 9) : "Other"; };
+async function pickHF(url) {
+  toast("Asking Hugging Face what’s in it…");
+  try {
+    const r = await api("GET", "/api/hf?url=" + encodeURIComponent(url));
+    if (!r.files.length) { toast("Nothing in there to download"); return; }
+    const total = r.files.reduce((a, f) => a + f.size, 0), checked = r.files.filter((f) => f.sha256).length;
+    const name = r.ref.repo.split("/").pop();
+    openPicker(r.ref.repo + (r.ref.path ? " › " + r.ref.path : ""),
+      `${r.files.length}${r.capped ? "+" : ""} files, ${bytes(total)} in all. They go into a folder called “${name}”, in the repository’s own folders. ${checked ? `${checked} big file${checked > 1 ? "s are" : " is"} checked against the Hub’s SHA-256 when done.` : ""}`,
+      r.files.map((f) => ({ name: f.path.split("/").pop(), sub: f.path.includes("/") ? f.path : "", cat: hfCat(f.path), size: f.size, path: f.path, sha256: f.sha256 || "" })),
+      async (chosen) => {
+        const res = await api("POST", "/api/downloads", { ...optsBody(), hf: { url, paths: chosen.map((c) => c.path), sums: chosen.map((c) => c.sha256) } });
+        toast(res.ids.length === 1 ? "On the plate" : `${res.ids.length} files on the plate`); if (res.errors && res.errors.length) toast(res.errors[0]);
+        clearInput(); if (res.ids[0]) select(res.ids[0]); askNotify();
+      });
+  } catch (e) { toast(e.message); }
+}
+$("hfPick").addEventListener("click", () => pickHF(input.value.trim()));
 $("lookZip").addEventListener("click", async () => {
   const url = input.value.trim(); toast("Reading the zip’s table of contents…");
   try {
@@ -1297,7 +1327,8 @@ function welcome() {
     ["III", "A magnet or .torrent", "Trackers, the DHT, peer exchange and your local network, all at once.", "magnet:?xt=urn:btih:…"],
     ["IV", "A web page", "Lists every file it links to so you can take some, or all, of one kind.", "https://…/downloads/"],
     ["V", "A .zip link", "Looks inside and fetches only the files you pick.", "https://…/archive.zip"],
-    ["VI", "A pattern", "Expands into every link it describes.", "photo[001-250].jpg"],
+    ["VI", "A Hugging Face model or dataset", "Lists its files to pick, keeps its folders, and checks the big ones against the Hub’s SHA-256.", "huggingface.co/…"],
+    ["VII", "A pattern", "Expands into every link it describes.", "photo[001-250].jpg"],
   ];
   for (const [n, t, p, ex] of courses) {
     const c = el("div", "course"); const mid = el("div"); mid.append(el("b", "", t), el("p", "", p));
@@ -1744,7 +1775,7 @@ async function openSettings(pane) {
   try {
     const s = await api("GET", "/api/settings");
     $("sDir").value = s.downloadDir; $("sActive").value = s.maxActive; $("sMax").value = s.maxConns || ""; $("sInit").value = s.initConns || "";
-    $("sLimit").value = rateStr(s.globalLimit); $("sUA").value = s.userAgent; $("sProxy").value = s.proxy || ""; $("sLearn").checked = s.learn; $("sToken").value = TOKEN;
+    $("sLimit").value = rateStr(s.globalLimit); $("sUA").value = s.userAgent; $("sProxy").value = s.proxy || ""; $("sHF").value = s.hfToken || ""; $("sLearn").checked = s.learn; $("sToken").value = TOKEN;
     $("sGreed").value = s.greed || "greedy"; $("sUp").value = rateStr(s.uploadLimit); $("sRatio").value = s.seedRatio || "";
     $("sQuality").value = s.videoQuality || "auto"; renderHelpers(); renderAbout(); renderNetworks();
     $("sEnc").value = s.encryption || "prefer"; $("sUPnP").checked = !!s.upnp; $("sHunt").checked = !!s.hunt; $("sDedup").checked = !!s.dedup; $("sExtract").checked = !!s.autoExtract;
@@ -1787,7 +1818,7 @@ function summarize() {
   const tools = lastStats.tools || [], missing = tools.filter((t) => !t.path).length, ups = updates ? Object.values(updates).filter((u) => u.status === "update").length : 0;
   set("video", missing ? `${missing} to install` : ups ? plural(ups, "update ready", "updates ready") : updates ? "Up to date" : "Installed", missing || ups);
   const px = $("sProxy").value.trim();
-  set("identity", !px ? "System proxy setting" : px === "direct" ? "No proxy" : `Through ${px.replace(/^[a-z0-9]+:\/\//i, "").replace(/^[^@]*@/, "")}`);
+  set("identity", (!px ? "System proxy setting" : px === "direct" ? "No proxy" : `Through ${px.replace(/^[a-z0-9]+:\/\//i, "").replace(/^[^@]*@/, "")}`) + ($("sHF").value.trim() ? ", Hugging Face token" : ""));
   set("about", aboutVersion ? `Version ${aboutVersion}` : "");
 }
 $("setForm").addEventListener("input", () => { $("setDirty").hidden = false; summarize(); });
@@ -1892,7 +1923,7 @@ $("setForm").addEventListener("submit", async (e) => {
     await api("PUT", "/api/settings", { downloadDir: $("sDir").value.trim(), maxActive: +$("sActive").value, maxConns: +$("sMax").value || 0, initConns: +$("sInit").value || 0, globalLimit: lim,
       userAgent: $("sUA").value, learn: $("sLearn").checked, greed: $("sGreed").value, uploadLimit: up, seedRatio: +$("sRatio").value || 0, encryption: $("sEnc").value, upnp: $("sUPnP").checked,
       hunt: $("sHunt").checked, dedup: $("sDedup").checked, autoExtract: $("sExtract").checked, videoQuality: $("sQuality").value,
-      networks: [...document.querySelectorAll(".netPick:checked")].map((c) => c.value), proxy: $("sProxy").value.trim() });
+      networks: [...document.querySelectorAll(".netPick:checked")].map((c) => c.value), proxy: $("sProxy").value.trim(), hfToken: $("sHF").value.trim() });
     toast("Settings saved");
   } catch (err) { toast(err.message); }
 });

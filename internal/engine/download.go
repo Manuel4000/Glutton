@@ -767,7 +767,11 @@ func (d *Download) probe() error {
 			defer close(done)
 			ctx, cancel := context.WithTimeout(d.ctx, 12*time.Second)
 			defer cancel()
-			if sum, src := huntChecksum(ctx, d.mgr.client, url, name, ua); sum != "" {
+			sum, src := d.mgr.hfFileSum(ctx, d.opts.URLs[0]), "Hugging Face" // the Hub says, for its big files
+			if sum == "" {
+				sum, src = huntChecksum(ctx, d.mgr.client, url, name, ua)
+			}
+			if sum != "" {
 				d.mu.Lock()
 				d.foundSum, d.sumSrc = sum, src
 				d.eventLocked("hash", "Found this file's %s in %s — it will be verified when done", strings.ToUpper(strings.SplitN(sum, ":", 2)[0]), src)
@@ -819,6 +823,7 @@ func (d *Download) applyHeaders(req *http.Request) {
 		req.Header.Set(k, v)
 	}
 	req.Header.Set("Accept-Encoding", "identity")
+	d.mgr.hfAuth(req) // gated and private Hugging Face files (never sent to the storage it redirects to)
 }
 
 // loop is the controller. Returns true when the file is complete.
