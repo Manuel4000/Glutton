@@ -2,7 +2,7 @@
 
 All notable changes to Glutton. Versions follow [semantic versioning](https://semver.org).
 
-## Unreleased
+## 2.10.0
 
 - **Links that expire part way no longer wither.** Signed links (Amazon S3, Cloudflare R2, Google
   Cloud Storage, CloudFront, Azure, and the sites built on them) stop taking new requests at a set
