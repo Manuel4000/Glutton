@@ -2,6 +2,21 @@
 
 All notable changes to Glutton. Versions follow [semantic versioning](https://semver.org).
 
+## Unreleased
+
+- **File hosts (Katfile, Rapidgator and the like) work through the browser extension.** Their links
+  only work for the browser that waited for them, and on a free account allow one connection.
+  - A link pasted into Glutton got the host's web page back, which Glutton saved as the file. Now a
+    web page where a file was expected stops the download with what happened, what the page
+    says ("please wait", "limit reached"), and how to get the file: let the extension take it.
+  - Through the extension, Glutton's extra connections got the host's "one download at a time" page
+    with status 200, which Glutton read as the file having changed on the server, and gave up.
+    Now Glutton sees the host allows one connection, finishes on that one (it carries on through
+    the parts the others couldn't fetch), and remembers the host for next time.
+  - The extension now cancels the browser's own download before handing it over, after checking
+    Glutton is running, so the browser isn't still holding the host's one connection. If Glutton
+    turns it down, the browser starts it again.
+
 ## 2.10.0
 
 - **Links that expire part way no longer wither.** Signed links (Amazon S3, Cloudflare R2, Google

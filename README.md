@@ -407,6 +407,12 @@ Paste a link and press Enter. That's it. The rest is for when you want more.
   Firefox: `about:debugging`, **Load Temporary Add-on**). Paste the key from Glutton's Settings into
   the extension's popup. Downloads then go to Glutton, and right-clicking any link offers
   **Download with Glutton**. If Glutton isn't running, your browser downloads normally.
+- **File hosts** (Katfile, Rapidgator and the like): their download link only works for the browser
+  that waited for it, so copying it into Glutton gets their web page, not the file. Let the
+  extension take the download: when the wait is over, click the host's download button and the
+  extension hands it over with your browser's cookies, letting go of the link first. On a free
+  account these hosts allow one connection at a time; Glutton notices, carries on with one, and
+  remembers it for that host.
 - **Something went wrong?** Right-click the download and choose **Copy report**: its speed second
   by second, each connection, the diagnosed limit and every decision Glutton made, as text to
   paste into an issue. Links in it are cut to their host, so no file name or signed key goes with it.

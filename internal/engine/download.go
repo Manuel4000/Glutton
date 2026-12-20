@@ -143,6 +143,8 @@ type fetchErr struct {
 	fatal      bool
 	throttle   bool
 	retryAfter time.Duration
+	page       bool   // a web page came instead of the file (page.go)
+	title      string // what that page called itself
 }
 
 func (e *fetchErr) Error() string { return e.msg }
@@ -238,6 +240,8 @@ type Download struct {
 	linkShut    bool      // the link takes no new connections (linkexpiry.go)
 	linkExp     time.Time // when a signed link says it stops working
 	carried     int       // pieces finished by a neighbour's connection after the link shut
+	pageOK      bool      // the download is a web page, asked for as one (page.go)
+	connCap     int       // the server let only this many connections stream (it sent a page to more)
 	peakServing int
 	bestSpeed   float64
 	bestTarget  int
@@ -700,6 +704,18 @@ func (d *Download) probe() error {
 	}
 
 	final := resp.Request.URL.String()
+	if keep && isPage(resp) {
+		d.mu.Lock()
+		browser, named := d.fromBrowser(), wantsFile(d.opts.Filename)
+		d.mu.Unlock()
+		if browser || named || wantsFile(u) || wantsFile(final) {
+			keep = false
+			return errors.New(pageErr(pageTitle(resp.Body), browser))
+		}
+		d.mu.Lock()
+		d.pageOK = true // a page is what was asked for
+		d.mu.Unlock()
+	}
 	d.mu.Lock()
 	needName, dir, want := d.filename == "", d.dir, d.opts.Filename
 	d.mu.Unlock()
@@ -1735,23 +1751,31 @@ func (d *Download) runWorker(w *worker, seg *segment) {
 				d.eventLocked("mirror", "Source %s keeps failing (%s) — resting it for %s", m.host, fe.msg, time.Until(m.deadUntil).Round(time.Second))
 			}
 		}
-		if fe.status == 401 || fe.status == 403 || fe.status == 410 {
+		if fe.status == 401 || fe.status == 403 || fe.status == 410 || fe.page {
 			m.resolved = "" // signed redirect may have expired: re-resolve
 			if d.serving > 0 && len(d.mirrors) == 1 {
-				// Refused while others still stream: the link expired
-				// (or allows only so many). Keep what's open.
-				d.shutLinkLocked(fmt.Sprintf("the server refused a new one with %d while %d kept streaming", fe.status, d.serving))
+				// Refused while others still stream: the link expired, or
+				// it allows only so many at once. Keep what's open.
+				if fe.page {
+					d.connCap = d.serving
+					d.shutLinkLocked(fmt.Sprintf("it sent a web page to one more: it lets %d stream at a time, as file hosts' free downloads usually do", d.serving))
+				} else {
+					d.shutLinkLocked(fmt.Sprintf("the server refused a new one with %d while %d kept streaming", fe.status, d.serving))
+				}
 			}
 			if d.linkShut {
 				d.mu.Unlock()
 				d.dropWorker(w, nil)
 				return
 			}
-			if d.serving == 0 && failures >= 3 && d.done.Load() > 0 {
+			if d.serving == 0 && failures >= 3 && (d.done.Load() > 0 || fe.page) {
 				d.mu.Unlock()
 				d.dropWorker(w, nil)
 				d.mu.Lock()
 				err := d.linkGoneErrLocked()
+				if fe.page {
+					err = errors.New(pageErr(fe.title, d.fromBrowser()))
+				}
 				d.mu.Unlock()
 				d.sendFatal(err)
 				return
@@ -1840,7 +1864,7 @@ func (d *Download) fetch(ctx context.Context, w *worker, s *segment, m *mirror, 
 		d.mu.Lock()
 		d.servingLocked(w, time.Now())
 		d.mu.Unlock()
-		return d.readBody(ctx, w, s, m, first, pos, respEnd(first, end))
+		return d.readBody(ctx, w, s, m, first, pos, respTo(first, end))
 	}
 	req, err := http.NewRequestWithContext(d.trace(ctx, w), http.MethodGet, src, nil)
 	if err != nil {
@@ -1874,6 +1898,19 @@ func (d *Download) fetch(ctx context.Context, w *worker, s *segment, m *mirror, 
 	d.mu.Unlock()
 
 	primary := m == d.mirrors[0]
+	d.mu.Lock()
+	pageOK := d.pageOK
+	d.mu.Unlock()
+	if !pageOK && isPage(resp) {
+		// An error page ("one download at a time", "limit reached"), not
+		// the file: refused, however it's dressed.
+		title := pageTitle(resp.Body)
+		msg := "the server sent a web page instead of the file"
+		if title != "" {
+			msg += ` ("` + title + `")`
+		}
+		return &fetchErr{status: resp.StatusCode, msg: msg, page: true, title: title}
+	}
 	switch resp.StatusCode {
 	case http.StatusPartialContent:
 		st, _, total, ok := parseContentRange(resp.Header.Get("Content-Range"))
@@ -1918,6 +1955,18 @@ func respEnd(resp *http.Response, end int64) int64 {
 		}
 	}
 	return end
+}
+
+// respTo is where a response really stops (the first one usually covers the
+// whole file, however small its piece has become since): past its own piece
+// it can still carry on into an orphaned one (linkexpiry.go).
+func respTo(resp *http.Response, fallback int64) int64 {
+	if resp.StatusCode == http.StatusPartialContent {
+		if _, e, _, ok := parseContentRange(resp.Header.Get("Content-Range")); ok && e >= 0 {
+			return e + 1
+		}
+	}
+	return fallback
 }
 
 // readBody streams a response into segment s, stopping wherever s now ends.
@@ -2141,6 +2190,9 @@ func (d *Download) finalize() {
 	host, bestT, size := hostOf(d.opts.URLs[0]), d.bestTarget, d.size
 	if !d.thr.since.IsZero() && d.peakServing > 0 {
 		bestT = min(bestT, d.peakServing) // refused: remember what it let stream, not what was asked for
+	}
+	if d.connCap > 0 {
+		bestT = min(bestT, d.connCap) // it sent a page to more: start with what it allows next time
 	}
 	static := d.opts.Static
 	d.mu.Unlock()
